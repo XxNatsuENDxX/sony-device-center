@@ -7,10 +7,20 @@ if(APPLE AND NOT DEFINED CMAKE_OSX_DEPLOYMENT_TARGET)
     set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "Minimum macOS version")
 endif()
 
-project(SonyDeviceCenter VERSION 0.1.6 LANGUAGES CXX)
+project(SonyDeviceCenter VERSION 0.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+set(_SONY_DEFAULT_NATIVE_LDAC OFF)
+if(WIN32
+   AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/libldac/src/ldacBT.c"
+   AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/btstack/src/hci.c")
+    set(_SONY_DEFAULT_NATIVE_LDAC ON)
+endif()
+option(SONY_ENABLE_NATIVE_LDAC_ENGINE
+    "Build experimental pure-C/C++ LDAC A2DP engine using libldac + btstack WinUSB (personal/non-commercial BTstack license)"
+    ${_SONY_DEFAULT_NATIVE_LDAC})
 
 option(ENABLE_SANITIZERS "Enable ASan and UBSan compiler instrumentation" OFF)
 if(ENABLE_SANITIZERS)
@@ -27,6 +37,10 @@ find_package(Threads REQUIRED)
 add_subdirectory(libs/sony-transport)
 add_subdirectory(libs/sony-protocol)
 add_subdirectory(libs/sony-core)
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/libs/sony-ldac-engine/CMakeLists.txt")
+    add_subdirectory(libs/sony-ldac-engine)
+endif()
 
 add_subdirectory(apps/sonyd)
 add_subdirectory(apps/sonyctl)

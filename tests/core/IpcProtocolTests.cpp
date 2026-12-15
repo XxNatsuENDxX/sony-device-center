@@ -55,14 +55,59 @@ public:
                                 .sequence = 1,
                                 .payload = {0x57, 0x00, 0x00, 0x06, 0x0a, 0x0a, 0x0a, 0x0a, 0x0a, 0x0a}
                             }));
-                        } else if (op == 0xe6) { // DSEE query
+                        } else if (op == 0x12 && frame.payload.size() >= 2 && frame.payload[1] == 0x02) {
                             queueIncoming(FrameCodec::encode(SonyFrame{
                                 .type = DataType::DataMdr,
                                 .sequence = 1,
-                                .payload = {0xe7, 0x01, 0x00}
+                                .payload = {0x13, 0x02, 0x02}
                             }));
+                        } else if (op == 0x12 && frame.payload.size() >= 2 && frame.payload[1] == 0x03) {
+                            queueIncoming(FrameCodec::encode(SonyFrame{
+                                .type = DataType::DataMdr,
+                                .sequence = 1,
+                                .payload = {0x13, 0x03, 0x02, 0x01}
+                            }));
+                        } else if (op == 0xd0 && frame.payload.size() >= 2 && frame.payload[1] == 0xd1) {
+                            queueIncoming(FrameCodec::encode(SonyFrame{
+                                .type = DataType::DataMdr,
+                                .sequence = 1,
+                                .payload = {0xd1, 0xd1, 0x00, 0x01, 18, 'M','U','L','T','I','P','O','I','N','T','_','S','E','T','T','I','N','G', 0x00}
+                            }));
+                        } else if (op == 0xd6 && frame.payload.size() >= 2 && frame.payload[1] == 0xd1) {
+                            queueIncoming(FrameCodec::encode(SonyFrame{
+                                .type = DataType::DataMdr,
+                                .sequence = 1,
+                                .payload = {0xd7, 0xd1, 0x00, 0x00}
+                            }));
+                        } else if (op == 0xe0 && frame.payload.size() >= 2 && frame.payload[1] == 0x01) {
+                            queueIncoming(FrameCodec::encode(SonyFrame{
+                                .type = DataType::DataMdr,
+                                .sequence = 1,
+                                .payload = {0xe1, 0x01, 0x02}
+                            }));
+                        } else if (op == 0xe2 && frame.payload.size() >= 2 && frame.payload[1] == 0x01) {
+                            queueIncoming(FrameCodec::encode(SonyFrame{
+                                .type = DataType::DataMdr,
+                                .sequence = 1,
+                                .payload = {0xe3, 0x01, 0x01}
+                            }));
+                        } else if (op == 0xe6) {
+                            const uint8_t sub = frame.payload.size() >= 2 ? frame.payload[1] : 0x01;
+                            if (sub == 0x01 || sub == 0x00) {
+                                queueIncoming(FrameCodec::encode(SonyFrame{
+                                    .type = DataType::DataMdr,
+                                    .sequence = 1,
+                                    .payload = {0xe7, sub, 0x00}
+                                }));
+                            }
                         }
                     }
+                } else if (frame.type == DataType::DataMdrNo2) {
+                    queueIncoming(FrameCodec::encode(SonyFrame{
+                        .type = DataType::Ack,
+                        .sequence = frame.sequence,
+                        .payload = {}
+                    }));
                 }
             } catch (...) {}
         }

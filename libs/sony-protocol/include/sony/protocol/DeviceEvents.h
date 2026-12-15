@@ -18,6 +18,10 @@ struct EqualizerChanged {
     EqualizerState equalizer;
 };
 
+struct WearingStateChanged {
+    WearingState state{WearingState::Unknown};
+};
+
 struct ConnectionChanged {
     bool connected{false};
     std::string deviceAddress;

@@ -2,12 +2,16 @@
 #include "sony/core/SonyDevice.h"
 #include "sony/protocol/FrameCodec.h"
 #include "sony/transport/FakeTransport.h"
+#include "sony/transport/Logger.h"
+#include "sony/transport/PlatformTransport.h"
 #include "sony/transport/SonyError.h"
 
 #include <algorithm>
-#include <chrono>
-#include <thread>
 #include <atomic>
+#include <chrono>
+#include <mutex>
+#include <optional>
+#include <thread>
 #include <vector>
 
 using namespace sony;
@@ -63,12 +67,51 @@ public:
                                 .sequence = _nextRespSeq(),
                                 .payload = {0x57, 0x00, 0x00, 0x06, 0x0a, 0x0a, 0x0a, 0x0a, 0x0a, 0x0a}
                             }));
-                        } else if (op == 0xe6) { // DSEE query
+                        } else if (op == 0x12 && frame.payload.size() >= 2 && frame.payload[1] == 0x02) {
                             queueIncoming(FrameCodec::encode(SonyFrame{
                                 .type = DataType::DataMdr,
                                 .sequence = _nextRespSeq(),
-                                .payload = {0xe7, 0x01, 0x00}
+                                .payload = {0x13, 0x02, 0x02}
                             }));
+                        } else if (op == 0x12 && frame.payload.size() >= 2 && frame.payload[1] == 0x03) {
+                            queueIncoming(FrameCodec::encode(SonyFrame{
+                                .type = DataType::DataMdr,
+                                .sequence = _nextRespSeq(),
+                                .payload = {0x13, 0x03, 0x02, 0x01}
+                            }));
+                        } else if (op == 0xd0 && frame.payload.size() >= 2 && frame.payload[1] == 0xd1) {
+                            queueIncoming(FrameCodec::encode(SonyFrame{
+                                .type = DataType::DataMdr,
+                                .sequence = _nextRespSeq(),
+                                .payload = {0xd1, 0xd1, 0x00, 0x01, 18, 'M','U','L','T','I','P','O','I','N','T','_','S','E','T','T','I','N','G', 0x00}
+                            }));
+                        } else if (op == 0xd6 && frame.payload.size() >= 2 && frame.payload[1] == 0xd1) {
+                            queueIncoming(FrameCodec::encode(SonyFrame{
+                                .type = DataType::DataMdr,
+                                .sequence = _nextRespSeq(),
+                                .payload = {0xd7, 0xd1, 0x00, 0x00}
+                            }));
+                        } else if (op == 0xe0 && frame.payload.size() >= 2 && frame.payload[1] == 0x01) {
+                            queueIncoming(FrameCodec::encode(SonyFrame{
+                                .type = DataType::DataMdr,
+                                .sequence = _nextRespSeq(),
+                                .payload = {0xe1, 0x01, 0x02}
+                            }));
+                        } else if (op == 0xe2 && frame.payload.size() >= 2 && frame.payload[1] == 0x01) {
+                            queueIncoming(FrameCodec::encode(SonyFrame{
+                                .type = DataType::DataMdr,
+                                .sequence = _nextRespSeq(),
+                                .payload = {0xe3, 0x01, 0x01}
+                            }));
+                        } else if (op == 0xe6) {
+                            const uint8_t sub = frame.payload.size() >= 2 ? frame.payload[1] : 0x01;
+                            if (sub == 0x01 || sub == 0x00) {
+                                queueIncoming(FrameCodec::encode(SonyFrame{
+                                    .type = DataType::DataMdr,
+                                    .sequence = _nextRespSeq(),
+                                    .payload = {0xe7, sub, 0x00}
+                                }));
+                            }
                         }
                     }
                 }
@@ -217,6 +260,97 @@ TEST_CASE("SonyDevice unsolicited notification dispatch", "[core][device]") {
 
     CHECK(batteryLevel.load() == 88);
     CHECK(dev.snapshot()->battery.main.value_or(-1) == 88);
+
+    dev.disconnect();
+}
+
+TEST_CASE("Live hardware ULT WEAR protocol and stability diagnostic", "[.hardware-ult]") {
+    Logger::setLogLevel(LogLevel::Debug);
+    Logger::setDeveloperMode(true);
+
+    auto discovery = createPlatformDiscovery();
+    std::shared_ptr<ITransport> transport = createPlatformTransport();
+    const auto devices = discovery->discover();
+
+    INFO("Paired Sony candidates found: " << devices.size());
+    std::optional<DiscoveredDevice> target;
+    for (const auto& d : devices) {
+        UNSCOPED_INFO("Candidate: " << d.name << " [" << d.address.str() << "]");
+        if (d.name.find("ULT") != std::string::npos || d.name.find("ult") != std::string::npos) {
+            target = d;
+            break;
+        }
+    }
+    if (!target && !devices.empty()) {
+        target = devices.front();
+    }
+    REQUIRE(target.has_value());
+
+    SonyDevice dev(transport, SonyProtocolVersion::V1);
+    std::atomic<int> eqEvents{0};
+    std::mutex eventMtx;
+    std::vector<UltMode> observedUltTransitions;
+    dev.events().onEqualizerChanged([&](const EqualizerChanged& evt) {
+        std::lock_guard lock(eventMtx);
+        ++eqEvents;
+        observedUltTransitions.push_back(evt.equalizer.ultMode);
+        Logger::info(LogCategory::Device,
+            "LIVE EqualizerChanged: preset=" + std::to_string(evt.equalizer.preset) +
+            " ultMode=" + std::string(to_string(evt.equalizer.ultMode)) +
+            " clearBass=" + std::to_string(evt.equalizer.clearBass) +
+            " bands=" + std::to_string(evt.equalizer.bands.size()));
+    });
+
+    dev.connect(target->address, target->name);
+    REQUIRE(dev.isConnected());
+
+    const auto initialSnap = dev.snapshot();
+    Logger::info(LogCategory::Device,
+        "Initial ULT WEAR state: name=" + dev.name() +
+        " fw=" + initialSnap->firmware +
+        " codec=" + initialSnap->codec +
+        " bat=" + std::to_string(initialSnap->battery.main.value_or(-1)) +
+        " ultMode=" + std::string(to_string(initialSnap->equalizer.ultMode)) +
+        " preset=" + std::to_string(initialSnap->equalizer.preset) +
+        " clearBass=" + std::to_string(initialSnap->equalizer.clearBass));
+    CHECK(dev.capabilities().ultMode);
+
+    const UltMode originalMode = initialSnap->equalizer.ultMode;
+
+    for (UltMode mode : {UltMode::Off, UltMode::Ult1, UltMode::Ult2, originalMode}) {
+        dev.setUltMode(mode);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+        dev.refreshEqualizer();
+        const auto afterSnap = dev.snapshot();
+        INFO("Tested UltMode=" << to_string(mode)
+             << " readback=" << to_string(afterSnap->equalizer.ultMode)
+             << " preset=" << afterSnap->equalizer.preset
+             << " bands=" << afterSnap->equalizer.bands.size());
+        CHECK(afterSnap->equalizer.ultMode == mode);
+        if (dev.capabilities().equalizer) {
+            CHECK(afterSnap->equalizer.bands.size() == 5);
+        }
+    }
+
+    {
+        std::lock_guard lock(eventMtx);
+        observedUltTransitions.clear();
+    }
+
+    for (int i = 0; i < 16; ++i) {
+        dev.refreshSettingsStep();
+        std::this_thread::sleep_for(std::chrono::milliseconds(600));
+        const auto pollSnap = dev.snapshot();
+        INFO("Poll step " << i << " ultMode=" << to_string(pollSnap->equalizer.ultMode));
+        CHECK(pollSnap->equalizer.ultMode == originalMode);
+    }
+
+    {
+        std::lock_guard lock(eventMtx);
+        for (UltMode seen : observedUltTransitions) {
+            CHECK(seen == originalMode);
+        }
+    }
 
     dev.disconnect();
 }

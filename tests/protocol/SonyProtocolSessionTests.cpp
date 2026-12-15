@@ -3,6 +3,7 @@
 #include "sony/protocol/FrameCodec.h"
 #include "sony/transport/FakeTransport.h"
 #include "sony/transport/SonyError.h"
+#include "ReplyingFakeTransport.h"
 
 #include <chrono>
 #include <condition_variable>
@@ -365,4 +366,28 @@ TEST_CASE("SonyProtocolSession: supports transport ownership models", "[protocol
         session.disconnect();
         REQUIRE_FALSE(session.isConnected());
     }
+}
+
+TEST_CASE("SonyProtocolSession: send() clears stale buffered frames before subsequent query", "[protocol][session]")
+{
+    sony::test::ReplyingFakeTransport fake;
+    SonyProtocolSession session(&fake);
+    session.connect("11:22:33:44:55:66");
+
+    // Stale unsolicited 0x57 0x03 frame with old ultMode=0 buffered before a write.
+    queueFrame(fake, makeDataFrame(0, {0x57, 0x03, 0x00, 0x00, 0x06, 10, 10, 10, 10, 10, 10}));
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+
+    // Write via send() clears _unmatchedFrames.
+    fake.queueReply({makeAckFrame(0)});
+    session.send(makeDataFrame(0, {0x58, 0x03, 0x00, 0x02, 0x06, 10, 10, 10, 10, 10, 10}));
+
+    // Subsequent query must match the fresh ultMode=2 reply rather than the stale ultMode=0 frame.
+    fake.queueReply({
+        makeAckFrame(1),
+        makeDataFrame(1, {0x57, 0x03, 0x00, 0x02, 0x06, 10, 10, 10, 10, 10, 10})
+    });
+    auto resp = session.sendAndAwaitResponse(makeDataFrame(1, {0x56, 0x03}), 0x57, 0x03, std::chrono::milliseconds(1000));
+    REQUIRE(resp.payload.size() >= 4);
+    CHECK(resp.payload[3] == 0x02);
 }

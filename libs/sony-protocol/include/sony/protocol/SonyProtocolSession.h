@@ -84,6 +84,7 @@ private:
 
     // Request/Response matching state
     struct PendingRequest {
+        DataType expectedType{DataType::DataMdr};
         uint8_t expectedOpcode{0};
         int expectedSubtype{-1};
         bool hasResponse{false};

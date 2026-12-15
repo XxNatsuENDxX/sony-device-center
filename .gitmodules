@@ -1,3 +1,9 @@
 [submodule "Client/imgui"]
 	path = Client/imgui
 	url = https://github.com/ocornut/imgui.git
+[submodule "third_party/libldac"]
+	path = third_party/libldac
+	url = https://android.googlesource.com/platform/external/libldac
+[submodule "third_party/btstack"]
+	path = third_party/btstack
+	url = https://github.com/bluekitchen/btstack.git

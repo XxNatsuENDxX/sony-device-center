@@ -132,7 +132,7 @@ TEST_CASE("Structured snapshots are escaped versioned and truthful", "[core][jso
     CHECK(snapshot["connected"] == true);
     CHECK(snapshot["equalizer"]["bands"] == Json::array({1,2,3,4,5}));
     CHECK(snapshot["features"]["noiseControl"]["availability"] == "valid");
-    CHECK(snapshot["codec"] == "Unknown");
+    CHECK(snapshot["codec"] == "AAC");
     CHECK(JsonProtocol::execute({{"version",1},{"id",1},{"method","ambient"},{"params",{{"level",21}}}},service)["error"]["code"] == "InvalidRequest");
     service.disconnect();
     CHECK(JsonProtocol::snapshot(service)["features"]["noiseControl"]["availability"] == "stale");
@@ -151,6 +151,33 @@ TEST_CASE("Notification callbacks may read state from another thread", "[core][e
     transport->notify({0x69,0x17,1,1,1,0,12});
     REQUIRE(result.wait_for(std::chrono::seconds(2)) == std::future_status::ready);
     CHECK(result.get()); device.events().removeListener(id);
+}
+TEST_CASE("Disabling auto-reconnect keeps GUI manual-only after disconnect", "[core][recovery]") {
+    auto now = DeviceService::Clock::time_point{};
+    auto transport = std::make_shared<ReplyTransport>();
+    auto discovery = std::make_shared<FakeDeviceDiscovery>();
+    discovery->addDevice({"ULT WEAR", DeviceAddress("A8:E6:E8:67:70:A3"), true, false});
+    DeviceService service(transport, discovery, [&] { return now; });
+    service.setAutoReconnect(false);
+
+    // Without calling startAutoConnect(), tick() never connects automatically.
+    service.tick();
+    CHECK_FALSE(service.isConnected());
+    CHECK(transport->attempts.empty());
+    CHECK(service.connectionState() == "disconnected");
+
+    // Manual connect works once, then spontaneous drop stays disconnected (no automatic retry).
+    service.connect(DeviceAddress("A8:E6:E8:67:70:A3"), "ULT WEAR");
+    REQUIRE(service.isConnected());
+    CHECK(transport->attempts.size() == 1);
+
+    transport->simulateDisconnect();
+    service.tick();
+    now += std::chrono::hours(1);
+    service.tick();
+    CHECK_FALSE(service.isConnected());
+    CHECK(transport->attempts.size() == 1);
+    CHECK(service.connectionState() == "disconnected");
 }
 #ifndef _WIN32
 namespace {

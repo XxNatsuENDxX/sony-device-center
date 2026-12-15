@@ -5,6 +5,12 @@
 
 namespace sony::protocol {
 
+namespace {
+constexpr bool isMdrDataType(DataType type) noexcept {
+    return type == DataType::DataMdr || type == DataType::DataMdrNo2;
+}
+} // namespace
+
 SonyProtocolSession::SonyProtocolSession(std::unique_ptr<transport::ITransport> transport)
     : _ownedTransport(std::move(transport)), _transport(_ownedTransport.get()) {}
 
@@ -209,7 +215,7 @@ void SonyProtocolSession::_handleDecodedFrame(const SonyFrame& frame) {
         return;
     }
 
-    if (frame.type == DataType::DataMdr) {
+    if (isMdrDataType(frame.type)) {
         Logger::logRx(frame.payload, Logger::describePayload(frame.payload));
 
         // Send ACK back to device with toggled 1-bit sequence
@@ -237,7 +243,7 @@ void SonyProtocolSession::_handleDecodedFrame(const SonyFrame& frame) {
         bool matchedRequest = false;
         {
             std::lock_guard lock(_sessionMtx);
-            if (_pendingRequest && !_pendingRequest->hasResponse) {
+            if (_pendingRequest && !_pendingRequest->hasResponse && frame.type == _pendingRequest->expectedType) {
                 if (!frame.payload.empty() && frame.payload[0] == _pendingRequest->expectedOpcode) {
                     if (_pendingRequest->expectedSubtype < 0 ||
                         (frame.payload.size() >= 2 && frame.payload[1] == static_cast<uint8_t>(_pendingRequest->expectedSubtype)))
@@ -322,7 +328,7 @@ void SonyProtocolSession::send(const SonyFrame& frame, std::chrono::milliseconds
     std::unique_lock sendLock(_sendMtx);
 
     SonyFrame toSend = frame;
-    if (toSend.type == DataType::DataMdr) {
+    if (isMdrDataType(toSend.type)) {
         toSend.sequence = nextSequenceNumber();
     }
 
@@ -330,6 +336,8 @@ void SonyProtocolSession::send(const SonyFrame& frame, std::chrono::milliseconds
         std::lock_guard lock(_sessionMtx);
         _expectedAckSeq = toSend.sequence;
         _hasAck = false;
+        // Drop pre-mutation buffered frames so older status replies cannot satisfy later queries.
+        _unmatchedFrames.clear();
     }
 
     _writeFrame(toSend);
@@ -362,7 +370,7 @@ SonyFrame SonyProtocolSession::sendAndAwaitResponse(
     std::unique_lock sendLock(_sendMtx);
 
     SonyFrame toSend = request;
-    if (toSend.type == DataType::DataMdr) {
+    if (isMdrDataType(toSend.type)) {
         toSend.sequence = nextSequenceNumber();
     }
 
@@ -371,6 +379,7 @@ SonyFrame SonyProtocolSession::sendAndAwaitResponse(
         _expectedAckSeq = toSend.sequence;
         _hasAck = false;
         _pendingRequest = PendingRequest{
+            .expectedType = toSend.type,
             .expectedOpcode = retOpcode,
             .expectedSubtype = retSubtype,
             .hasResponse = false,
@@ -381,7 +390,7 @@ SonyFrame SonyProtocolSession::sendAndAwaitResponse(
 
         // Check if matching response was already buffered in _unmatchedFrames
         for (auto it = _unmatchedFrames.begin(); it != _unmatchedFrames.end(); ++it) {
-            if (!it->payload.empty() && it->payload[0] == retOpcode) {
+            if (it->type == toSend.type && !it->payload.empty() && it->payload[0] == retOpcode) {
                 if (retSubtype < 0 || (it->payload.size() >= 2 && it->payload[1] == static_cast<uint8_t>(retSubtype))) {
                     _pendingRequest->response = *it;
                     _pendingRequest->hasResponse = true;

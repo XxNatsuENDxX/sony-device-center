@@ -72,7 +72,8 @@ BatteryState ProtocolV1::getBattery() {
             SonyFrame{ .type = DataType::DataMdr, .payload = {0x10, 0x00} },
             0x11, 0x00, kTimeout);
         if (resp.payload.size() >= 4) {
-            state.main = static_cast<int>(resp.payload[2]);
+            const int level = static_cast<int>(resp.payload[2]);
+            state.main = (level <= 100) ? std::optional<int>(level) : std::nullopt;
             state.charging = (resp.payload[3] == 1);
             return state;
         }
@@ -87,15 +88,21 @@ BatteryState ProtocolV1::getBattery() {
             const int left = static_cast<int>(resp.payload[2]);
             const int right = static_cast<int>(resp.payload[4]);
             state.charging = (resp.payload[3] == 1 || resp.payload[5] == 1);
-            if (right == 0 && left > 0) {
+            if (right == 0 && left > 0 && left <= 100) {
                 // Over-ear models answer the dual query too, echoing their
                 // single cell into the left slot with an empty right one.
                 // Reporting min(left, right) there would read as 0%.
                 state.main = left;
             } else {
-                state.left = left;
-                state.right = right;
-                state.main = std::min(left, right);
+                state.left = (left <= 100) ? std::optional<int>(left) : std::nullopt;
+                state.right = (right <= 100) ? std::optional<int>(right) : std::nullopt;
+                if (state.left && state.right) {
+                    state.main = std::min(*state.left, *state.right);
+                } else if (state.left) {
+                    state.main = *state.left;
+                } else if (state.right) {
+                    state.main = *state.right;
+                }
             }
         }
     } catch (const SonyException&) {}
@@ -106,7 +113,8 @@ BatteryState ProtocolV1::getBattery() {
             SonyFrame{ .type = DataType::DataMdr, .payload = {0x10, 0x02} },
             0x11, 0x02, kTimeout);
         if (resp.payload.size() >= 4) {
-            state.caseBattery = static_cast<int>(resp.payload[2]);
+            const int level = static_cast<int>(resp.payload[2]);
+            state.caseBattery = (level <= 100) ? std::optional<int>(level) : std::nullopt;
         }
     } catch (const SonyException&) {}
 
@@ -245,6 +253,42 @@ std::string ProtocolV1::getCodec() {
     return "";
 }
 
+DeviceModelInfo ProtocolV1::getDeviceModelInfo() {
+    DeviceModelInfo info;
+    try {
+        // COMMON_GET_DEVICE_INFO ModelName: 04 01 -> 05 01 <len> <ascii...>
+        auto modelResp = _session.sendAndAwaitResponse(
+            SonyFrame{ .type = DataType::DataMdr, .payload = {0x04, 0x01} },
+            0x05, 0x01, std::chrono::milliseconds(600));
+        if (modelResp.payload.size() > 3) {
+            const size_t avail = modelResp.payload.size() - 3;
+            const size_t declared = static_cast<size_t>(modelResp.payload[2]);
+            const size_t len = (declared > 0 && declared <= avail) ? declared : avail;
+            info.modelName.assign(
+                reinterpret_cast<const char*>(modelResp.payload.data() + 3),
+                len);
+            while (!info.modelName.empty() &&
+                   (info.modelName.back() == '\0' || info.modelName.back() == ' ')) {
+                info.modelName.pop_back();
+            }
+        }
+    } catch (const SonyException&) {
+    }
+
+    try {
+        // COMMON_GET_DEVICE_INFO SeriesAndColor: 04 03 -> 05 03 <series> <color>
+        auto colorResp = _session.sendAndAwaitResponse(
+            SonyFrame{ .type = DataType::DataMdr, .payload = {0x04, 0x03} },
+            0x05, 0x03, std::chrono::milliseconds(600));
+        if (colorResp.payload.size() >= 4) {
+            info.series = colorResp.payload[2];
+            info.color = deviceColorFromByte(colorResp.payload[3]);
+        }
+    } catch (const SonyException&) {
+    }
+    return info;
+}
+
 int ProtocolV1::getAutoPowerOff() {
     throw SonyException(SonyErrorCode::Unsupported, "Auto Power Off is not supported on Protocol V1");
 }
@@ -302,6 +346,49 @@ bool ProtocolV1::getAdaptiveVolume() {
 
 void ProtocolV1::setAdaptiveVolume(bool /*enabled*/) {
     throw SonyException(SonyErrorCode::Unsupported, "Adaptive Volume is not supported on Protocol V1");
+}
+
+WearingState ProtocolV1::getWearingState() {
+    throw SonyException(SonyErrorCode::Unsupported, "Live wearing status is not supported on Protocol V1");
+}
+
+bool ProtocolV1::getPauseWhenTakenOff() {
+    // V1 CONTROL_BY_WEARING: GET f6 03 -> RET f7 03 <0x00> <onOff> (non-inverted)
+    auto resp = _session.sendAndAwaitResponse(
+        SonyFrame{ .type = DataType::DataMdr, .payload = {0xf6, 0x03} },
+        0xf7, 0x03, kTimeout);
+    if (resp.payload.size() < 4 || resp.payload[1] != 0x03) {
+        throw SonyException(SonyErrorCode::InvalidResponse, "Incomplete PauseWhenTakenOff response");
+    }
+    return resp.payload[3] != 0;
+}
+
+void ProtocolV1::setPauseWhenTakenOff(bool enabled) {
+    // V1 CONTROL_BY_WEARING: SET f8 03 00 <0x01|0x00>
+    _session.send(SonyFrame{
+        .type = DataType::DataMdr,
+        .payload = {0xf8, 0x03, 0x00, static_cast<uint8_t>(enabled ? 0x01 : 0x00)}
+    });
+}
+
+int ProtocolV1::getExtraBassLevel() {
+    // EBB_GET_PARAM: GET 56 02 -> RET 57 02 <int8 level (-10..+10)>
+    auto resp = _session.sendAndAwaitResponse(
+        SonyFrame{ .type = DataType::DataMdr, .payload = {0x56, 0x02} },
+        0x57, 0x02, kTimeout);
+    if (resp.payload.size() < 3 || resp.payload[1] != 0x02) {
+        throw SonyException(SonyErrorCode::InvalidResponse, "Incomplete Extra Bass response");
+    }
+    return std::clamp<int>(static_cast<int8_t>(resp.payload[2]), -10, 10);
+}
+
+void ProtocolV1::setExtraBassLevel(int level) {
+    // EBB_SET_PARAM: SET 58 02 <int8 level (-10..+10)>
+    const int clamped = std::clamp(level, -10, 10);
+    _session.send(SonyFrame{
+        .type = DataType::DataMdr,
+        .payload = {0x58, 0x02, static_cast<uint8_t>(static_cast<int8_t>(clamped))}
+    });
 }
 
 void ProtocolV1::setVpt(int preset) {

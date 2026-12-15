@@ -90,22 +90,20 @@ errors preserve `SonyErrorCode` names. No automatic retry of a failed write occu
 | Method | Parameters | Result |
 | --- | --- | --- |
 | `snapshot` | none | Complete cached state |
-| `devices` | none | Discovery list with nullable paired/systemConnected hints |
-| `connect` | address, optional name | State after connection |
+| `devices` | none | Discovery list with nullable `paired`/`systemConnected` hints |
+| `connect` | `address`, optional `name` | State after connection |
 | `disconnect` | none | State after explicit disconnect |
-| `anc`, `dsee`, `speakToChat`, `adaptiveVolume` | enabled: boolean | State after acknowledged write |
-| `ambient` | level: 1–20, optional focusOnVoice | State after acknowledged write |
-| `eqPreset` | preset: supported numeric code | State after acknowledged write |
-| `eqCustom` | clearBass: −10–10, bands: five integers −10–10 | State after acknowledged write |
-| `autoPowerOff` | index: 0–5 | State after acknowledged write |
+| `anc`, `dsee`, `speakToChat`, `adaptiveVolume`, `pauseWhenTakenOff` | `enabled`: boolean | State after acknowledged write |
+| `multipoint` | `enabled`: boolean (V2 only) | State after acknowledged write and fixed-message confirmation |
+| `connectionPriority` | `priority`: `sound_quality` or `stable_connection` (V2 only) | State after acknowledged write and fixed-message confirmation |
+| `ambient` | `level`: 1-20, optional `focusOnVoice` | State after acknowledged write |
+| `eqPreset` | `preset`: supported numeric code | State after acknowledged write |
+| `eqCustom` | `bands`: five integers `-10..10` (+ `clearBass` `-10..10`), or ten integers `0..12` on `WH-1000XM6` | State after acknowledged write |
+| `ultMode` | `mode`: `"off"`, `"ult1"`, `"ult2"`, or `0-2` | State after acknowledged write |
+| `extraBass` | `enabled`: boolean, or `level`: `-10..10` | State after acknowledged write |
+| `autoPowerOff` | `index`: 0-5 | State after acknowledged write |
 
-Snapshots include connection state, selected address/model, profile capabilities,
-battery main/left/right/case and charging, noise mode/level/voice focus, EQ preset and
-bands, audio settings, codec, and firmware. Per-feature metadata records
-`availability` (`unknown`, `unsupported`, `valid`, `stale`), `lastSuccessMs` (Unix
-milliseconds, zero if never confirmed), and `error`. Missing battery values are
-JSON null. A transport ACK confirms acceptance, not an independently verified
-audio effect; model-specific protocol issues must still be tested on hardware.
+Snapshots include connection state, selected address/name, hardware model name (`modelName`) and firmware finish (`deviceColor`), full profile `capabilities` (including `dualBattery`, `ldac`, `codecInfo`, `firmwareInfo`, `ultMode`, `extraBass`), battery `main`/`left`/`right`/`case` and `charging`, noise mode/level/voice focus, EQ preset/bands/`ultMode`, `extraBass`/`extraBassLevel`, `dsee`/`dseeActive`/`dseeType`, `multipoint`, `connectionPriority`, audio/wear settings, `codec`, and `firmware`. Per-feature metadata records `availability` (`unknown`, `unsupported`, `valid`, `stale`), `lastSuccessMs` (Unix milliseconds, zero if never confirmed), and `error`. Missing or out-of-range (`> 100`) battery values are serialized as JSON `null`. A transport ACK confirms acceptance, not an independently verified audio effect; model-specific protocol issues must still be tested on hardware.
 
 ## Qt worker and presentation
 
@@ -169,12 +167,7 @@ reads and preserves that byte; malformed or missing readback prevents the write.
 Notifications use the same decoder as queried state. The WH-1000XM6 keeps subtype
 `0x19` readback and `0x17` writes; other profiles retain their existing layouts.
 
-Only the WF-1000XM4 opts into collecting left/right (`22 09`) and case (`22 0a`)
-battery records even after an aggregate (`22 00`) reply succeeds. A missing case
-reply does not discard valid earbud readings. Individual values are exposed in
-structured IPC, CLI `battery`/`info`, and the GUI overview, where unknown/stale
-values are hidden or shown as unknown. No IPC version change is required: these
-battery fields already existed in structured snapshots.
+All V2 profiles with `dualBattery = true` (including `WF-1000XM4`, `WF-1000XM5`, `WF-1000XM6`, `WF-C700N`, `WF-C710N`, `WF-C500`, `WF-C510`, `LinkBuds` models, and `INZONE Buds`) collect left/right (`22 09`) and case (`22 0a`) battery records even after an aggregate (`22 00`) reply succeeds. Raw percentages `> 100` (such as `0xFF` when the charging case closes) are discarded (`null`) without discarding valid earbud readings. Individual values are exposed in structured IPC, CLI `battery`/`info`, the System Tray tooltip/popup, and the GUI overview (where users can choose between live-only "While open" display or per-MAC persisted "Remember last" case battery display). No IPC version change is required: these battery fields already existed in structured snapshots.
 
 Regression tests use the firmware 2.3.1 packet layouts reported in issue #56.
 Native macOS tests use injected device/channel doubles, not a physical headset.

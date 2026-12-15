@@ -299,6 +299,47 @@ TEST_CASE("DeviceEventDispatcher concurrency and reentrancy safety", "[events][c
     CHECK(receivedCount.load() > 0);
 }
 
+TEST_CASE("DeviceEventDispatcher parses Multipoint GS, Codec, DSEE Active, Priority, and Fixed Message Alerts", "[events]") {
+    DeviceEventDispatcher dispatcher;
+    DeviceState state;
+    state.multipointSlot = uint8_t{0xd2};
+
+    CHECK(dispatcher.parseNotificationPayload({0xd9, 0xd2, 0x00, 0x00}, state));
+    CHECK(state.multipoint == true);
+    CHECK(state.features.at("multipoint").availability == "valid");
+
+    CHECK(dispatcher.parseNotificationPayload({0xd9, 0xd2, 0x00, 0x01}, state));
+    CHECK(state.multipoint == false);
+
+    CHECK(dispatcher.parseNotificationPayload({0x15, 0x02, 0x10}, state));
+    CHECK(state.codec == "LDAC");
+
+    CHECK(dispatcher.parseNotificationPayload({0x15, 0x03, 0x01, 0x02}, state));
+    CHECK(state.dseeType == "DSEE");
+    CHECK(state.dseeActive == false);
+
+    CHECK(dispatcher.parseNotificationPayload({0x15, 0x03, 0x02, 0x01}, state));
+    CHECK(state.dseeType == "DSEE Extreme");
+    CHECK(state.dseeActive == true);
+
+    CHECK(dispatcher.parseNotificationPayload({0xe9, 0x02, 0x01}, state));
+    CHECK(state.connectionPriority == ConnectionPriority::StableConnection);
+    CHECK(state.features.at("connectionPriority").availability == "valid");
+
+    CHECK(dispatcher.parseNotificationPayload({0xe9, 0x01, 0x01}, state));
+    CHECK(state.dsee == true);
+
+    uint8_t alertedMsg = 0;
+    uint8_t alertedAction = 0;
+    dispatcher.setFixedMessageAlertHandler([&](uint8_t msg, uint8_t action) {
+        alertedMsg = msg;
+        alertedAction = action;
+    });
+    CHECK(dispatcher.parseNotificationPayload({0x99, 0x00, 0x07, 0x01}, state));
+    CHECK(alertedMsg == 0x07);
+    CHECK(alertedAction == 0x01);
+}
+
 TEST_CASE("DeviceEventDispatcher decodes WF-1000XM4 type 0x15 notifications", "[events][wf-xm4]") {
     DeviceEventDispatcher dispatcher;
     DeviceState state;
@@ -312,4 +353,78 @@ TEST_CASE("DeviceEventDispatcher decodes WF-1000XM4 type 0x15 notifications", "[
     CHECK_FALSE(dispatcher.parseNotificationPayload({0x69,0x15,1,1,1,2,0}, state));
     CHECK_FALSE(dispatcher.parseNotificationPayload({0x69,0x15,1,1,1,2,0,21}, state));
     CHECK(state.noiseControl.mode == NoiseControlMode::NoiseCancelling);
+}
+
+TEST_CASE("DeviceEventDispatcher parses DataMdrNo2 wearing notifications and pause-when-taken-off", "[events][wearing]") {
+    DeviceEventDispatcher dispatcher;
+    DeviceState state;
+
+    int wearEvents = 0;
+    WearingState lastWear = WearingState::Unknown;
+    dispatcher.onWearingStateChanged([&](const WearingStateChanged& evt) {
+        wearEvents++;
+        lastWear = evt.state;
+    });
+
+    CHECK(dispatcher.parseNotification(
+        SonyFrame{.type = DataType::DataMdrNo2, .payload = {0xf5, 0x00, 0x04}}, state));
+    CHECK(wearEvents == 1);
+    CHECK(lastWear == WearingState::OffHead);
+    CHECK(state.wearingState == WearingState::OffHead);
+
+    CHECK(dispatcher.parseNotification(
+        SonyFrame{.type = DataType::DataMdrNo2, .payload = {0xf5, 0x00, 0x00}}, state));
+    CHECK(wearEvents == 2);
+    CHECK(lastWear == WearingState::Worn);
+    CHECK(state.wearingState == WearingState::Worn);
+
+    // Unrecognized Table 2 frame returns false without calling Table 1 parser
+    CHECK_FALSE(dispatcher.parseNotification(
+        SonyFrame{.type = DataType::DataMdrNo2, .payload = {0x25, 0x00, 50, 0}}, state));
+
+    // V2 Pause-when-taken-off notify (inverted: 0x00 = on, 0x01 = off)
+    CHECK(dispatcher.parseNotificationPayload({0xf9, 0x01, 0x00}, state));
+    CHECK(state.pauseWhenTakenOff == true);
+    CHECK(dispatcher.parseNotificationPayload({0xf9, 0x01, 0x01}, state));
+    CHECK(state.pauseWhenTakenOff == false);
+}
+
+TEST_CASE("DeviceEventDispatcher parses ULT WEAR 0x59 0x03 and Extra Bass 0x59 0x02 notifications", "[events][ult][extrabass]") {
+    DeviceEventDispatcher dispatcher;
+    DeviceState state;
+
+    int eqEvents = 0;
+    EqualizerState lastEq;
+    dispatcher.onEqualizerChanged([&](const EqualizerChanged& evt) {
+        ++eqEvents;
+        lastEq = evt.equalizer;
+    });
+
+    // ULT2 button press notification: 59 03 <preset=0x00> <ult=2> <count=6> <bass=11(+1)> <b1..b5=10..14>
+    CHECK(dispatcher.parseNotificationPayload({0x59, 0x03, 0x00, 0x02, 0x06, 11, 10, 11, 12, 13, 14}, state));
+    CHECK(eqEvents == 1);
+    CHECK(lastEq.ultMode == UltMode::Ult2);
+    CHECK(lastEq.clearBass == 1);
+    CHECK(lastEq.bands == std::vector<int>{0, 1, 2, 3, 4});
+
+    // ULT1 notification: 59 03 ... <ult=1>
+    CHECK(dispatcher.parseNotificationPayload({0x59, 0x03, 0x00, 0x01, 0x06, 10, 10, 10, 10, 10, 10}, state));
+    CHECK(state.equalizer.ultMode == UltMode::Ult1);
+
+    // Malformed type 0x03 notifications (ultMode > 2 or truncated band count) must NOT overwrite ultMode
+    CHECK_FALSE(dispatcher.parseNotificationPayload({0x59, 0x03, 0x00, 0x06, 0x06, 10, 10, 10, 10, 10, 10}, state));
+    CHECK(state.equalizer.ultMode == UltMode::Ult1);
+    CHECK_FALSE(dispatcher.parseNotificationPayload({0x59, 0x03, 0x00, 0x00, 0x06, 10}, state));
+    CHECK(state.equalizer.ultMode == UltMode::Ult1);
+    CHECK_FALSE(dispatcher.parseNotificationPayload({0x59, 0x05, 0x00, 0x00, 0x01, 10}, state));
+    CHECK(state.equalizer.ultMode == UltMode::Ult1);
+
+    // Extra Bass notification: 59 02 <+7> then <0>
+    CHECK(dispatcher.parseNotificationPayload({0x59, 0x02, 0x07}, state));
+    CHECK(state.extraBass == true);
+    CHECK(state.extraBassLevel == 7);
+
+    CHECK(dispatcher.parseNotificationPayload({0x59, 0x02, 0x00}, state));
+    CHECK(state.extraBass == false);
+    CHECK(state.extraBassLevel == 0);
 }

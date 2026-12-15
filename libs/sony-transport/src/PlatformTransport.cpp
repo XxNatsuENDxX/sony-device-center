@@ -45,17 +45,16 @@ std::unique_ptr<IDeviceDiscovery> createPlatformDiscovery() {
 } // namespace sony::transport
 
 #elif defined(SONY_HAS_WINDOWS_BLUETOOTH)
-#include "WindowsBluetoothConnector.h"
+#include "sony/transport/WindowsHybridTransport.h"
 
 namespace sony::transport {
 
 std::unique_ptr<ITransport> createPlatformTransport() {
-    return std::make_unique<BluetoothConnectorTransport>(std::make_unique<WindowsBluetoothConnector>());
+    return std::make_unique<HybridWindowsTransport>();
 }
 
 std::unique_ptr<IDeviceDiscovery> createPlatformDiscovery() {
-    return std::make_unique<SonyDeviceDiscovery>(
-        std::make_unique<BluetoothConnectorDiscovery>(std::make_unique<WindowsBluetoothConnector>()));
+    return std::make_unique<SonyDeviceDiscovery>(std::make_unique<HybridWindowsDiscovery>());
 }
 
 } // namespace sony::transport

@@ -42,6 +42,9 @@ TEST_CASE("hasSonyName matches Sony model prefixes in any case", "[transport][di
     REQUIRE(hasSonyName("MDR-1000X"));
     REQUIRE(hasSonyName("LinkBuds S"));
     REQUIRE(hasSonyName("ULT WEAR"));
+    REQUIRE(hasSonyName("h.ear on 3"));
+    REQUIRE(hasSonyName("INZONE Buds"));
+    REQUIRE(hasSonyName("Float Run"));
     REQUIRE(hasSonyName("Sony XM4"));
 
     REQUIRE_FALSE(hasSonyName("UE BOOM 2"));

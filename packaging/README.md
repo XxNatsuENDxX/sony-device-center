@@ -52,16 +52,20 @@ systemctl --user enable --now sonyd.service
 
 ## 2. Windows Packaging
 
-### Portable ZIP & NSIS Installer
+### Self-Contained MSI Installer (WiX 3.14) & Portable ZIP
+
+On Windows, CPack uses **WiX Toolset v3.14** (`candle.exe` / `light.exe`) and `ZIP` to produce self-contained packages containing `sony-device-center.exe`, `sonyd.exe`, `sonyctl.exe`, deployed Qt `6.10+` libraries/QML/TLS plugins (`qschannelbackend.dll`), MSVC runtime DLLs, product artwork assets, and offline WinUSB driver files under `bin/drivers/winusb`:
+
 ```powershell
-cmake -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --config Release
+cmake -S . -B build -G Ninja `
+  -DCMAKE_BUILD_TYPE=Release `
+  -DCMAKE_PREFIX_PATH="C:\Qt\6.10.3\msvc2022_64" `
+  -DBUILD_TESTING=OFF -DSONY_REQUIRE_QT=ON
+cmake --build build --parallel
 
-# Generate portable ZIP
-cpack --config build/CPackConfig.cmake -G ZIP -C Release
-
-# Generate NSIS Installer
-cpack --config build/CPackConfig.cmake -G NSIS -C Release
+# Ensure WiX Toolset 3.14 bin directory is on PATH, then:
+cd build
+cpack -C Release -G "WIX;ZIP"
 ```
 
 ---

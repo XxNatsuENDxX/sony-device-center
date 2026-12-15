@@ -71,7 +71,7 @@ add_executable(sony-transport-tests
     "${SONYBRIDGE_CLIENT_DIR}/ByteMagic.cpp"
     "${SONYBRIDGE_CLIENT_DIR}/BluetoothWrapper.cpp"
 )
-target_compile_features(sony-transport-tests PRIVATE cxx_std_20)
+    target_compile_features(sony-transport-tests PRIVATE cxx_std_20)
 if(APPLE)
     target_sources(sony-transport-tests PRIVATE transport/MacOSBluetoothLifecycleTests.mm)
 endif()
@@ -91,6 +91,15 @@ target_link_libraries(sony-core-tests PRIVATE Catch2::Catch2WithMain Threads::Th
 # about nine seconds in protocol timeouts. Allow headroom on slower runners
 # (see #62); the protocol's own request deadlines remain unchanged.
 catch_discover_tests(sony-core-tests PROPERTIES TIMEOUT 30)
+
+if(TARGET sony-ldac-engine)
+    add_executable(sony-ldac-tests
+        ldac/LdacEngineTests.cpp
+    )
+    target_compile_features(sony-ldac-tests PRIVATE cxx_std_20)
+    target_link_libraries(sony-ldac-tests PRIVATE Catch2::Catch2WithMain sony-ldac-engine)
+    catch_discover_tests(sony-ldac-tests PROPERTIES TIMEOUT 15)
+endif()
 
 # Exercise native Linux socket ownership and SIGPIPE without a Bluetooth adapter.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")

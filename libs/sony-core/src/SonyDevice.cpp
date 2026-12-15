@@ -1,10 +1,23 @@
 #include "sony/core/SonyDevice.h"
 #include "sony/protocol/DeviceProfileRegistry.h"
+#include "sony/protocol/EqualizerPresets.h"
 #include "sony/protocol/ProtocolV1.h"
 #include "sony/protocol/ProtocolV2.h"
 #include "sony/transport/Logger.h"
 
+#include <algorithm>
+
 namespace sony::core {
+
+namespace {
+
+void syncExtraBassFromEqualizer(const protocol::EqualizerState& eq, protocol::DeviceState& state) noexcept {
+    const bool presetBass = (eq.preset == static_cast<int>(protocol::EqualizerPreset::BassBoost));
+    state.extraBassLevel = eq.clearBass;
+    state.extraBass = presetBass || (eq.clearBass > 0);
+}
+
+} // namespace
 
 SonyDevice::SonyDevice(
     std::shared_ptr<transport::ITransport> transport,
@@ -46,17 +59,27 @@ void SonyDevice::connect(const transport::DeviceAddress& address, std::string_vi
     // unique_ptr in _setupSession() destroys the old session only after the new
     // one exists — which would drop the link that was just established. This is
     // what makes reconnecting, or switching to a second device, work at all.
+    _stopAlertWorker();
     _protocol.reset();
     _session.reset();
 
     {
         std::lock_guard lock(_stateMutex);
         _state = {}; _refreshStep = 0;
+        _deviceInfoQueried = false;
+        _lastUltWriteTime = {};
+        _lastEqWriteTime = {};
+        _alertConfirmDeadlineMs.store(0);
         const auto& c = _capabilities;
         for (const auto& [name, supported] : std::initializer_list<std::pair<std::string, bool>>{
             {"battery",c.battery},{"noiseControl",c.noiseCancelling || c.ambientSound},
-            {"equalizer",c.equalizer},{"dsee",c.dsee},{"codec",c.codecInfo},{"firmware",c.firmwareInfo},
-            {"speakToChat",c.speakToChat},{"adaptiveVolume",c.adaptiveVolume},{"autoPowerOff",c.autoPowerOff}})
+            {"equalizer",c.equalizer},{"ultMode",c.ultMode},{"extraBass",c.extraBass},
+            {"dsee",c.dsee},{"codec",c.codecInfo},{"firmware",c.firmwareInfo},
+            {"speakToChat",c.speakToChat},{"adaptiveVolume",c.adaptiveVolume},{"autoPowerOff",c.autoPowerOff},
+            {"wearingStatus", c.wearSensor && _version == SonyProtocolVersion::V2},
+            {"pauseWhenTakenOff", c.wearSensor},
+            {"multipoint", c.multipoint && _version == SonyProtocolVersion::V2},
+            {"connectionPriority", c.connectionPriority && _version == SonyProtocolVersion::V2}})
             _state.features[name].availability = supported ? "unknown" : "unsupported";
     }
     _transport->connect(address);
@@ -82,6 +105,7 @@ void SonyDevice::disconnect() noexcept {
     if (_session) {
         _session->disconnect();
     }
+    _stopAlertWorker();
     if (_transport && _transport->isConnected()) {
         _transport->disconnect();
     }
@@ -137,8 +161,32 @@ void SonyDevice::_setupSession() {
     } else {
         _protocol = std::make_unique<protocol::ProtocolV2>(*_session, _capabilities.tenBandEqualizer,
                                                            _capabilities.noiseControlLayout,
-            _profile.model == protocol::SonyModel::WF1000XM4);
+            _capabilities.dualBattery,
+            _capabilities.ultMode);
     }
+
+    _dispatcher.setFixedMessageAlertHandler([this](uint8_t messageType, uint8_t actionType) {
+        Logger::info(LogCategory::Device,
+            "Received fixed-message alert type=" + std::to_string(messageType) +
+            " actionType=" + std::to_string(actionType));
+        // Auto-confirm disconnect/reconnect alerts triggered right after a user
+        // changed Multipoint or Connection Priority (0x00, 0x06, 0x07).
+        if (messageType != 0x00 && messageType != 0x06 && messageType != 0x07) {
+            return;
+        }
+        const auto nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+        if (nowMs > _alertConfirmDeadlineMs.load()) {
+            return;
+        }
+        {
+            std::lock_guard lock(_alertMtx);
+            _alertQueue.push_back(messageType);
+        }
+        _alertCv.notify_one();
+    });
+
+    _startAlertWorker();
 
     _session->onNotification([this](const protocol::SonyFrame& frame) {
         _onNotification(frame);
@@ -147,29 +195,137 @@ void SonyDevice::_setupSession() {
     _session->start();
 }
 
+void SonyDevice::_startAlertWorker() {
+    _stopAlertWorker();
+    {
+        std::lock_guard lock(_alertMtx);
+        _stopAlert = false;
+        _alertQueue.clear();
+    }
+    _alertWorker = std::thread([this]() {
+        while (true) {
+            uint8_t msg = 0;
+            {
+                std::unique_lock lock(_alertMtx);
+                _alertCv.wait(lock, [this]() { return _stopAlert || !_alertQueue.empty(); });
+                if (_stopAlert && _alertQueue.empty()) {
+                    return;
+                }
+                msg = _alertQueue.front();
+                _alertQueue.pop_front();
+            }
+            if (_protocol && isConnected()) {
+                try {
+                    _protocol->confirmFixedMessageAlert(msg);
+                } catch (const SonyException& ex) {
+                    Logger::debug(LogCategory::Device, "Alert confirmation failed: " + std::string(ex.what()));
+                }
+            }
+        }
+    });
+}
+
+void SonyDevice::_stopAlertWorker() noexcept {
+    {
+        std::lock_guard lock(_alertMtx);
+        _stopAlert = true;
+    }
+    _alertCv.notify_all();
+    if (_alertWorker.joinable()) {
+        if (std::this_thread::get_id() != _alertWorker.get_id()) {
+            _alertWorker.join();
+        }
+    }
+}
+
 void SonyDevice::_onNotification(const protocol::SonyFrame& frame) {
     protocol::DeviceStateSnapshot updated;
+    protocol::EqualizerState eqCopy;
+    bool syncProtocolEq = false;
     std::string feature;
     {
         std::lock_guard lock(_stateMutex);
-        if (!_dispatcher.parseNotificationPayload(frame.payload, _state, false)) return;
+        if (!_dispatcher.parseNotification(frame, _state, false)) return;
+        if (frame.payload.empty()) return;
         const auto opcode = frame.payload[0];
-        feature = (opcode == 0x23 || opcode == 0x25) ? "battery" :
-            (opcode == 0x67 || opcode == 0x69) ? "noiseControl" : "equalizer";
+        if (opcode == 0x99) {
+            return;
+        }
+        if (frame.type == protocol::DataType::DataMdrNo2) {
+            feature = "wearingStatus";
+        } else if (opcode == 0x23 || opcode == 0x25) {
+            feature = "battery";
+        } else if (opcode == 0x13 || opcode == 0x15) {
+            feature = (frame.payload.size() >= 2 && frame.payload[1] == 0x02) ? "codec" : "dsee";
+        } else if (opcode == 0x67 || opcode == 0x69) {
+            feature = "noiseControl";
+        } else if (opcode == 0xd7 || opcode == 0xd9) {
+            feature = "multipoint";
+        } else if (opcode == 0xe3 || opcode == 0xe5) {
+            feature = "dsee";
+        } else if (opcode == 0xe7 || opcode == 0xe9) {
+            if (frame.payload.size() >= 2 && frame.payload[1] == 0x01) {
+                feature = "dsee";
+            } else {
+                feature = "connectionPriority";
+            }
+        } else if (opcode == 0xf7 || opcode == 0xf9) {
+            feature = "pauseWhenTakenOff";
+        } else if ((opcode == 0x57 || opcode == 0x59) && frame.payload.size() >= 2 && frame.payload[1] == 0x02) {
+            feature = "extraBass";
+        } else {
+            feature = "equalizer";
+            eqCopy = _state.equalizer;
+            syncProtocolEq = true;
+            if (_capabilities.ultMode && frame.payload.size() >= 2 && frame.payload[1] == 0x03) {
+                _markSuccess("ultMode");
+            }
+            if (_capabilities.extraBass && !_capabilities.dedicatedEbb) {
+                syncExtraBassFromEqualizer(_state.equalizer, _state);
+                _markSuccess("extraBass");
+            }
+        }
         _markSuccess(feature);
         updated = std::make_shared<const protocol::DeviceState>(_state);
+    }
+    if (syncProtocolEq && _protocol) {
+        _protocol->syncEqualizerState(eqCopy);
     }
     if (feature == "battery") _dispatcher.dispatch(protocol::BatteryChanged{updated->battery});
     if (feature == "noiseControl") _dispatcher.dispatch(protocol::NoiseControlChanged{updated->noiseControl});
     if (feature == "equalizer") _dispatcher.dispatch(protocol::EqualizerChanged{updated->equalizer});
+    if (feature == "wearingStatus") _dispatcher.dispatch(protocol::WearingStateChanged{updated->wearingState});
     _dispatcher.dispatch(protocol::DeviceStateChanged{updated});
 }
 
 void SonyDevice::refreshAll() {
     refreshBattery();
+    refreshCodec();
     refreshNoiseControl();
     refreshEqualizer();
+    refreshExtraBass();
     refreshDsee();
+    refreshMultipoint();
+    refreshConnectionPriority();
+}
+
+void SonyDevice::refreshCodec() {
+    if (!_protocol || !_capabilities.codecInfo) return;
+    try {
+        auto value = _protocol->getCodec();
+        if (value.empty()) {
+            throw SonyException(SonyErrorCode::InvalidResponse, "Codec not reported");
+        }
+        {
+            std::lock_guard lock(_stateMutex);
+            _state.codec = std::move(value);
+            _markSuccess("codec");
+        }
+        _dispatcher.dispatch(protocol::DeviceStateChanged{snapshot()});
+    } catch (const SonyException& ex) {
+        _markError("codec", ex);
+        Logger::debug(LogCategory::Device, "refreshCodec error: " + std::string(ex.what()));
+    }
 }
 
 void SonyDevice::refreshBattery() {
@@ -218,13 +374,41 @@ void SonyDevice::refreshEqualizer() {
         {
             std::lock_guard lock(_stateMutex);
             _state.equalizer = eq;
-        _markSuccess("equalizer");
+            _markSuccess("equalizer");
+            if (_capabilities.ultMode) {
+                _markSuccess("ultMode");
+            }
+            if (_capabilities.extraBass && !_capabilities.dedicatedEbb) {
+                syncExtraBassFromEqualizer(eq, _state);
+                _markSuccess("extraBass");
+            }
         }
         _dispatcher.dispatch(protocol::EqualizerChanged{eq});
         _dispatcher.dispatch(protocol::DeviceStateChanged{snapshot()});
     } catch (const SonyException& ex) {
         _markError("equalizer", ex);
+        if (_capabilities.ultMode) {
+            _markError("ultMode", ex);
+        }
         Logger::debug(LogCategory::Device, "refreshEqualizer error: " + std::string(ex.what()));
+    }
+}
+
+void SonyDevice::refreshExtraBass() {
+    if (!_protocol) return;
+    if (!_capabilities.extraBass || !_capabilities.dedicatedEbb) return;
+    try {
+        const int level = _protocol->getExtraBassLevel();
+        {
+            std::lock_guard lock(_stateMutex);
+            _state.extraBassLevel = level;
+            _state.extraBass = (level > 0);
+            _markSuccess("extraBass");
+        }
+        _dispatcher.dispatch(protocol::DeviceStateChanged{snapshot()});
+    } catch (const SonyException& ex) {
+        _markError("extraBass", ex);
+        Logger::debug(LogCategory::Device, "refreshExtraBass error: " + std::string(ex.what()));
     }
 }
 
@@ -233,15 +417,56 @@ void SonyDevice::refreshDsee() {
     if (!_capabilities.dsee) return;
     try {
         bool dsee = _protocol->getDsee();
+        std::string dseeType = _protocol->getDseeType();
+        if (dseeType.empty()) dseeType = "DSEE";
+        const auto activeOpt = _protocol->getDseeActive();
         {
             std::lock_guard lock(_stateMutex);
             _state.dsee = dsee;
-        _markSuccess("dsee");
+            _state.dseeType = std::move(dseeType);
+            _state.dseeActive = dsee && (activeOpt.has_value() ? *activeOpt : (_state.codec != "LDAC"));
+            _markSuccess("dsee");
         }
         _dispatcher.dispatch(protocol::DeviceStateChanged{snapshot()});
     } catch (const SonyException& ex) {
         _markError("dsee", ex);
         Logger::debug(LogCategory::Device, "refreshDsee error: " + std::string(ex.what()));
+    }
+}
+
+void SonyDevice::refreshMultipoint() {
+    if (!_protocol) return;
+    if (!_capabilities.multipoint || _version != SonyProtocolVersion::V2) return;
+    try {
+        const bool enabled = _protocol->getMultipoint();
+        const auto slot = _protocol->multipointSettingSlot();
+        {
+            std::lock_guard lock(_stateMutex);
+            _state.multipoint = enabled;
+            _state.multipointSlot = slot;
+            _markSuccess("multipoint");
+        }
+        _dispatcher.dispatch(protocol::DeviceStateChanged{snapshot()});
+    } catch (const SonyException& ex) {
+        _markError("multipoint", ex);
+        Logger::debug(LogCategory::Device, "refreshMultipoint error: " + std::string(ex.what()));
+    }
+}
+
+void SonyDevice::refreshConnectionPriority() {
+    if (!_protocol) return;
+    if (!_capabilities.connectionPriority || _version != SonyProtocolVersion::V2) return;
+    try {
+        const auto priority = _protocol->getConnectionPriority();
+        {
+            std::lock_guard lock(_stateMutex);
+            _state.connectionPriority = priority;
+            _markSuccess("connectionPriority");
+        }
+        _dispatcher.dispatch(protocol::DeviceStateChanged{snapshot()});
+    } catch (const SonyException& ex) {
+        _markError("connectionPriority", ex);
+        Logger::debug(LogCategory::Device, "refreshConnectionPriority error: " + std::string(ex.what()));
     }
 }
 
@@ -280,8 +505,28 @@ void SonyDevice::setEqualizerPreset(int preset) {
     {
         std::lock_guard lock(_stateMutex);
         _state.equalizer.preset = preset;
+        _lastEqWriteTime = std::chrono::steady_clock::now();
         _markSuccess("equalizer");
     }
+    // Best-effort readback so band sliders update to the headset's real preset curve.
+    try {
+        auto readback = _protocol->getEqualizer();
+        if (readback.preset == preset && !readback.bands.empty()) {
+            {
+                std::lock_guard lock(_stateMutex);
+                _state.equalizer = readback;
+                _markSuccess("equalizer");
+                if (_capabilities.ultMode) {
+                    _markSuccess("ultMode");
+                }
+                if (_capabilities.extraBass && !_capabilities.dedicatedEbb) {
+                    syncExtraBassFromEqualizer(_state.equalizer, _state);
+                    _markSuccess("extraBass");
+                }
+            }
+            _protocol->syncEqualizerState(readback);
+        }
+    } catch (const SonyException&) {}
     _dispatcher.dispatch(protocol::EqualizerChanged{snapshot()->equalizer});
     _dispatcher.dispatch(protocol::DeviceStateChanged{snapshot()});
 }
@@ -294,6 +539,93 @@ void SonyDevice::setEqualizerCustom(int clearBass, const std::vector<int>& bands
         _state.equalizer.preset = 0xa0; // MANUAL
         _state.equalizer.clearBass = clearBass;
         _state.equalizer.bands = bands;
+        _lastEqWriteTime = std::chrono::steady_clock::now();
+        _markSuccess("equalizer");
+        if (_capabilities.extraBass && !_capabilities.dedicatedEbb) {
+            syncExtraBassFromEqualizer(_state.equalizer, _state);
+            _markSuccess("extraBass");
+        }
+    }
+    _dispatcher.dispatch(protocol::EqualizerChanged{snapshot()->equalizer});
+    _dispatcher.dispatch(protocol::DeviceStateChanged{snapshot()});
+}
+
+void SonyDevice::setUltMode(protocol::UltMode mode) {
+    if (!_protocol) return;
+    _protocol->setUltMode(mode);
+    {
+        std::lock_guard lock(_stateMutex);
+        _state.equalizer.ultMode = mode;
+        _lastUltWriteTime = std::chrono::steady_clock::now();
+        _markSuccess("ultMode");
+        _markSuccess("equalizer");
+    }
+    _dispatcher.dispatch(protocol::EqualizerChanged{snapshot()->equalizer});
+    _dispatcher.dispatch(protocol::DeviceStateChanged{snapshot()});
+}
+
+void SonyDevice::setExtraBass(bool enabled) {
+    if (!_protocol) return;
+    if (_capabilities.dedicatedEbb) {
+        int targetLevel = 0;
+        if (enabled) {
+            std::lock_guard lock(_stateMutex);
+            targetLevel = (_state.extraBassLevel > 0) ? _state.extraBassLevel : 6;
+        }
+        setExtraBassLevel(targetLevel);
+        return;
+    }
+
+    const int preset = enabled
+        ? static_cast<int>(protocol::EqualizerPreset::BassBoost)
+        : static_cast<int>(protocol::EqualizerPreset::Off);
+    _protocol->setEqualizerPreset(preset);
+    {
+        std::lock_guard lock(_stateMutex);
+        _state.equalizer.preset = preset;
+        if (!enabled) {
+            _state.equalizer.clearBass = 0;
+            _state.extraBassLevel = 0;
+        }
+        _state.extraBass = enabled;
+        _markSuccess("extraBass");
+        _markSuccess("equalizer");
+    }
+    _dispatcher.dispatch(protocol::EqualizerChanged{snapshot()->equalizer});
+    _dispatcher.dispatch(protocol::DeviceStateChanged{snapshot()});
+}
+
+void SonyDevice::setExtraBassLevel(int level) {
+    if (!_protocol) return;
+    const int clamped = std::clamp(level, -10, 10);
+    if (_capabilities.dedicatedEbb) {
+        _protocol->setExtraBassLevel(clamped);
+        {
+            std::lock_guard lock(_stateMutex);
+            _state.extraBassLevel = clamped;
+            _state.extraBass = (clamped > 0);
+            _markSuccess("extraBass");
+        }
+        _dispatcher.dispatch(protocol::DeviceStateChanged{snapshot()});
+        return;
+    }
+
+    std::vector<int> bands;
+    {
+        std::lock_guard lock(_stateMutex);
+        bands = (_state.equalizer.bands.size() == 5)
+            ? _state.equalizer.bands
+            : std::vector<int>{0, 0, 0, 0, 0};
+    }
+    _protocol->setEqualizerCustom(clamped, bands);
+    {
+        std::lock_guard lock(_stateMutex);
+        _state.equalizer.preset = static_cast<int>(protocol::EqualizerPreset::Manual);
+        _state.equalizer.clearBass = clamped;
+        _state.equalizer.bands = bands;
+        _state.extraBassLevel = clamped;
+        _state.extraBass = (clamped > 0);
+        _markSuccess("extraBass");
         _markSuccess("equalizer");
     }
     _dispatcher.dispatch(protocol::EqualizerChanged{snapshot()->equalizer});
@@ -303,10 +635,46 @@ void SonyDevice::setEqualizerCustom(int clearBass, const std::vector<int>& bands
 void SonyDevice::setDsee(bool enabled) {
     if (!_protocol) return;
     _protocol->setDsee(enabled);
+    std::optional<bool> activeOpt;
+    if (enabled) {
+        try {
+            activeOpt = _protocol->getDseeActive();
+        } catch (const SonyException&) {}
+    }
     {
         std::lock_guard lock(_stateMutex);
         _state.dsee = enabled;
+        _state.dseeActive = enabled && (activeOpt.has_value() ? *activeOpt : (_state.codec != "LDAC"));
         _markSuccess("dsee");
+    }
+    _dispatcher.dispatch(protocol::DeviceStateChanged{snapshot()});
+}
+
+void SonyDevice::setMultipoint(bool enabled) {
+    if (!_protocol) return;
+    const auto nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+    _alertConfirmDeadlineMs.store(nowMs + 8000);
+    _protocol->setMultipoint(enabled);
+    {
+        std::lock_guard lock(_stateMutex);
+        _state.multipoint = enabled;
+        _state.multipointSlot = _protocol->multipointSettingSlot();
+        _markSuccess("multipoint");
+    }
+    _dispatcher.dispatch(protocol::DeviceStateChanged{snapshot()});
+}
+
+void SonyDevice::setConnectionPriority(protocol::ConnectionPriority priority) {
+    if (!_protocol) return;
+    const auto nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+    _alertConfirmDeadlineMs.store(nowMs + 5000);
+    _protocol->setConnectionPriority(priority);
+    {
+        std::lock_guard lock(_stateMutex);
+        _state.connectionPriority = priority;
+        _markSuccess("connectionPriority");
     }
     _dispatcher.dispatch(protocol::DeviceStateChanged{snapshot()});
 }
@@ -344,6 +712,17 @@ void SonyDevice::setAdaptiveVolume(bool enabled) {
     _dispatcher.dispatch(protocol::DeviceStateChanged{snapshot()});
 }
 
+void SonyDevice::setPauseWhenTakenOff(bool enabled) {
+    if (!_protocol) return;
+    _protocol->setPauseWhenTakenOff(enabled);
+    {
+        std::lock_guard lock(_stateMutex);
+        _state.pauseWhenTakenOff = enabled;
+        _markSuccess("pauseWhenTakenOff");
+    }
+    _dispatcher.dispatch(protocol::DeviceStateChanged{snapshot()});
+}
+
 void SonyDevice::_markSuccess(const std::string& feature) {
     std::lock_guard lock(_stateMutex);
     _state.features[feature] = {"valid", protocol::stateTimestamp(), {}};
@@ -354,14 +733,51 @@ void SonyDevice::_markError(const std::string& feature, const SonyException& ex)
     status.availability = ex.code() == SonyErrorCode::Unsupported ? "unsupported" : status.lastSuccessMs ? "stale" : "unknown";
     status.error = ex.what();
 }
+void SonyDevice::refreshDeviceInfo() {
+    if (!_protocol || !isConnected()) return;
+    const auto info = _protocol->getDeviceModelInfo();
+    {
+        std::lock_guard lock(_stateMutex);
+        if (!info.modelName.empty()) {
+            _state.modelName = info.modelName;
+        }
+        _state.deviceColor = info.color;
+        _deviceInfoQueried = true;
+    }
+    _dispatcher.dispatch(protocol::DeviceStateChanged{snapshot()});
+}
+
 void SonyDevice::refreshSettingsStep() {
     if (!_protocol || !isConnected()) return;
-    // Nine steps, each scheduled separately. Optional features are never probed
+    if (!_deviceInfoQueried) {
+        refreshDeviceInfo();
+        return;
+    }
+    // Fourteen steps, each scheduled separately. Optional features are never probed
     // on profiles that don't advertise them.
-    const auto step = _refreshStep++ % 9;
+    const auto step = _refreshStep++ % 14;
     if (step == 0) { refreshNoiseControl(); return; }
-    if (step == 1) { refreshEqualizer(); return; }
+    if (step == 1) {
+        {
+            std::lock_guard lock(_stateMutex);
+            const auto now = std::chrono::steady_clock::now();
+            if (_lastEqWriteTime.time_since_epoch().count() != 0 &&
+                (now - _lastEqWriteTime) < std::chrono::milliseconds(1500)) {
+                return;
+            }
+            if (_capabilities.ultMode &&
+                _lastUltWriteTime.time_since_epoch().count() != 0 &&
+                (now - _lastUltWriteTime) < std::chrono::milliseconds(2000)) {
+                return;
+            }
+        }
+        refreshEqualizer();
+        return;
+    }
     if (step == 2) { refreshDsee(); return; }
+    if (step == 10) { refreshMultipoint(); return; }
+    if (step == 11) { refreshExtraBass(); return; }
+    if (step == 12) { refreshConnectionPriority(); return; }
     std::string feature;
     try {
         if (step == 3 && _capabilities.codecInfo) {
@@ -381,6 +797,12 @@ void SonyDevice::refreshSettingsStep() {
         } else if (step == 7 && _capabilities.autoPowerOff) {
             feature = "autoPowerOff"; auto value = _protocol->getAutoPowerOff();
             std::lock_guard lock(_stateMutex); _state.autoPowerOff = value; _markSuccess(feature);
+        } else if (step == 8 && _capabilities.wearSensor && _version == SonyProtocolVersion::V2) {
+            feature = "wearingStatus"; auto value = _protocol->getWearingState();
+            std::lock_guard lock(_stateMutex); _state.wearingState = value; _markSuccess(feature);
+        } else if (step == 9 && _capabilities.wearSensor) {
+            feature = "pauseWhenTakenOff"; auto value = _protocol->getPauseWhenTakenOff();
+            std::lock_guard lock(_stateMutex); _state.pauseWhenTakenOff = value; _markSuccess(feature);
         }
     } catch (const SonyException& ex) { if (!feature.empty()) _markError(feature, ex); }
     _dispatcher.dispatch(protocol::DeviceStateChanged{snapshot()});

@@ -13,18 +13,20 @@ set(CMAKE_AUTORCC ON)
 option(SONY_REQUIRE_QT
     "Fail configuration when Qt 6 is missing instead of skipping the desktop app" OFF)
 
-find_package(Qt6 COMPONENTS Core Gui Qml Quick QuickControls2 QUIET)
+find_package(Qt6 COMPONENTS Core Gui Widgets Network Qml Quick QuickControls2 QUIET)
 
 if(NOT Qt6_FOUND)
     if(SONY_REQUIRE_QT)
         message(FATAL_ERROR
-            "Qt 6 (Core, Gui, Qml, Quick, QuickControls2) not found, and "
+            "Qt 6 (Core, Gui, Widgets, Network, Qml, Quick, QuickControls2) not found, and "
             "SONY_REQUIRE_QT is ON. Release packages must contain the desktop app.")
     endif()
-    message(WARNING "Qt 6 (Core, Gui, Qml, Quick, QuickControls2) not found — skipping sony-device-center target.")
+    message(WARNING "Qt 6 (Core, Gui, Widgets, Network, Qml, Quick, QuickControls2) not found — skipping sony-device-center target.")
     return()
 endif()
 
+
+qt6_add_big_resources(SONY_QML_RCC qml.qrc)
 
 add_executable(sony-device-center
     main.cpp
@@ -32,9 +34,21 @@ add_executable(sony-device-center
     src/DeviceBackend.cpp
     include/DeviceBackend.h
     include/DeviceCenterController.h
+    src/TrayManager.cpp
+    include/TrayManager.h
+    src/WearPlaybackController.cpp
+    include/WearPlaybackController.h
+    src/NativeLdacController.cpp
+    include/NativeLdacController.h
+    src/SonyDiscoveryMonitor.cpp
+    include/SonyDiscoveryMonitor.h
+    src/SystemThemeController.cpp
+    include/SystemThemeController.h
+    src/DeviceArtworkManager.cpp
+    include/DeviceArtworkManager.h
     src/I18nManager.cpp
     include/I18nManager.h
-    qml.qrc
+    ${SONY_QML_RCC}
 )
 
 target_compile_features(sony-device-center PRIVATE cxx_std_20)
@@ -52,6 +66,8 @@ target_link_libraries(sony-device-center
     PRIVATE
         Qt6::Core
         Qt6::Gui
+        Qt6::Widgets
+        Qt6::Network
         Qt6::Qml
         Qt6::Quick
         Qt6::QuickControls2
@@ -60,6 +76,12 @@ target_link_libraries(sony-device-center
         sony-transport
         Threads::Threads
 )
+if(WIN32)
+    target_link_libraries(sony-device-center PRIVATE windowsapp bthprops dwmapi)
+endif()
+if(TARGET sony-ldac-engine)
+    target_link_libraries(sony-device-center PRIVATE sony-ldac-engine)
+endif()
 
 # The hero images are compiled in through qml.qrc. On macOS this loose copy
 # would land inside the bundle at Contents/MacOS/resources, 21 MB the app
@@ -136,6 +158,23 @@ if(WIN32)
     else()
         message(WARNING "windeployqt not found - the Windows package will not include the Qt runtime.")
     endif()
+
+    add_custom_command(TARGET sony-device-center POST_BUILD
+        COMMAND powershell -NoProfile -ExecutionPolicy Bypass
+            -File "${CMAKE_CURRENT_SOURCE_DIR}/../../packaging/windows/stage-winusb-driver.ps1"
+            -Destination "$<TARGET_FILE_DIR:sony-device-center>/drivers/winusb"
+        COMMENT "Staging offline WinUSB driver folder for device-center")
+
+    install(CODE "
+        execute_process(
+            COMMAND powershell -NoProfile -ExecutionPolicy Bypass
+                -File \"${CMAKE_CURRENT_SOURCE_DIR}/../../packaging/windows/stage-winusb-driver.ps1\"
+                -Destination \"\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}/drivers/winusb\"
+            RESULT_VARIABLE _winusb_stage_rc)
+        if(NOT _winusb_stage_rc EQUAL 0)
+            message(WARNING \"Failed to stage offline WinUSB driver files into install prefix\")
+        endif()
+    ")
 endif()
 
 
@@ -145,11 +184,23 @@ if(BUILD_TESTING)
         add_executable(sony-ui-tests
             ../../tests/ui/DeviceControllerTests.cpp
             src/DeviceCenterController.cpp include/DeviceCenterController.h
+            src/TrayManager.cpp include/TrayManager.h
+            src/WearPlaybackController.cpp include/WearPlaybackController.h
+            src/NativeLdacController.cpp include/NativeLdacController.h
+            src/SonyDiscoveryMonitor.cpp include/SonyDiscoveryMonitor.h
+            src/SystemThemeController.cpp include/SystemThemeController.h
+            src/DeviceArtworkManager.cpp include/DeviceArtworkManager.h
             src/DeviceBackend.cpp include/DeviceBackend.h
             src/I18nManager.cpp include/I18nManager.h)
         target_include_directories(sony-ui-tests PRIVATE include)
         target_compile_definitions(sony-ui-tests PRIVATE SONY_DEVICE_CENTER_VERSION="${SonyDeviceCenter_VERSION}")
-        target_link_libraries(sony-ui-tests PRIVATE Qt6::Test Qt6::Gui sony-core)
+        target_link_libraries(sony-ui-tests PRIVATE Qt6::Test Qt6::Gui Qt6::Widgets Qt6::Network sony-core)
+        if(WIN32)
+            target_link_libraries(sony-ui-tests PRIVATE windowsapp bthprops dwmapi)
+        endif()
+        if(TARGET sony-ldac-engine)
+            target_link_libraries(sony-ui-tests PRIVATE sony-ldac-engine)
+        endif()
         add_test(NAME "device-controller-worker-integration" COMMAND sony-ui-tests)
         set_tests_properties("device-controller-worker-integration" PROPERTIES TIMEOUT 25)
     endif()

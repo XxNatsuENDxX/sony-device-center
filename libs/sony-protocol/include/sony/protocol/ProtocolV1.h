@@ -35,6 +35,7 @@ public:
 
     std::string getFirmwareVersion() override;
     std::string getCodec() override;
+    DeviceModelInfo getDeviceModelInfo() override;
 
     int getAutoPowerOff() override;
     void setAutoPowerOff(int index) override;
@@ -44,6 +45,13 @@ public:
 
     bool getAdaptiveVolume() override;
     void setAdaptiveVolume(bool enabled) override;
+
+    WearingState getWearingState() override;
+    bool getPauseWhenTakenOff() override;
+    void setPauseWhenTakenOff(bool enabled) override;
+
+    int getExtraBassLevel() override;
+    void setExtraBassLevel(int level) override;
 
     // V1-specific surround & positioning commands
     void setVpt(int preset);

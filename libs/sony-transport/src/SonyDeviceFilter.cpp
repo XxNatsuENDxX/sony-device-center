@@ -17,8 +17,8 @@ int hexValue(char c) {
     return -1;
 }
 
-constexpr std::array<std::string_view, 7> kSonyNameTokens = {
-    "WH-", "WF-", "WI-", "MDR-", "LINKBUDS", "ULT WEAR", "SONY",
+constexpr std::array<std::string_view, 10> kSonyNameTokens = {
+    "WH-", "WF-", "WI-", "MDR-", "LINKBUDS", "ULT WEAR", "H.EAR", "INZONE", "FLOAT RUN", "SONY",
 };
 
 } // namespace

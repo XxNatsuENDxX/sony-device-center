@@ -1,4 +1,6 @@
 #include "WindowsBluetoothConnector.h"
+#include <algorithm>
+#include <cctype>
 
 void WSAStartupWrapper()
 {
@@ -108,10 +110,15 @@ std::vector<BluetoothDevice> WindowsBluetoothConnector::getConnectedDevices()
 	BLUETOOTH_FIND_RADIO_PARAMS radioSearchParams = { sizeof(BLUETOOTH_FIND_RADIO_PARAMS) };
 	HBLUETOOTH_RADIO_FIND radioFindHandle = NULL;
 
-	// Search only for connected devices
-	BLUETOOTH_DEVICE_SEARCH_PARAMS dev_search_params = {
-	  sizeof(BLUETOOTH_DEVICE_SEARCH_PARAMS), 0, 0, 0, 1, 0, 15, NULL
-	};
+	// Search authenticated and remembered (paired/saved) devices as well as connected ones
+	BLUETOOTH_DEVICE_SEARCH_PARAMS dev_search_params = { 0 };
+	dev_search_params.dwSize = sizeof(BLUETOOTH_DEVICE_SEARCH_PARAMS);
+	dev_search_params.fReturnAuthenticated = TRUE;
+	dev_search_params.fReturnRemembered = TRUE;
+	dev_search_params.fReturnUnknown = FALSE;
+	dev_search_params.fReturnConnected = TRUE;
+	dev_search_params.fIssueInquiry = FALSE;
+	dev_search_params.cTimeoutMultiplier = 15;
 
 	// Iterate for available bluetooth radio devices
 	radioFindHandle = BluetoothFindFirstRadio(&radioSearchParams, &radio);
@@ -130,7 +137,25 @@ std::vector<BluetoothDevice> WindowsBluetoothConnector::getConnectedDevices()
 	do {
 		dev_search_params.hRadio = radio;
 		devsInRadio = _findDevicesInRadio(&dev_search_params);
-		res.insert(res.end(), devsInRadio.begin(), devsInRadio.end());
+		for (auto& dev : devsInRadio)
+		{
+			auto existing = std::find_if(res.begin(), res.end(), [&dev](const BluetoothDevice& item) {
+				return item.mac == dev.mac;
+			});
+			if (existing != res.end())
+			{
+				if (existing->name.empty() && !dev.name.empty())
+					existing->name = std::move(dev.name);
+				existing->paired = existing->paired.value_or(false) || dev.paired.value_or(false);
+				existing->connected = existing->connected.value_or(false) || dev.connected.value_or(false);
+			}
+			else
+			{
+				res.push_back(std::move(dev));
+			}
+		}
+		CloseHandle(radio);
+		radio = NULL;
 	} while (BluetoothFindNextRadio(radioFindHandle, &radio));
 
 	// No more radio, close the radio handle
@@ -227,7 +252,16 @@ std::vector<BluetoothDevice> WindowsBluetoothConnector::_findDevicesInRadio(BLUE
 
 	// Get the device info
 	do {
-		res.emplace_back(BluetoothDevice{ _wstringToUtf8(device_info.szName), MACBytesToString(device_info.Address.rgBytes) });
+		std::string mac = MACBytesToString(device_info.Address.rgBytes);
+		std::transform(mac.begin(), mac.end(), mac.begin(), [](unsigned char c) {
+			return static_cast<char>(std::toupper(c));
+		});
+		BluetoothDevice dev;
+		dev.name = _wstringToUtf8(device_info.szName);
+		dev.mac = std::move(mac);
+		dev.paired = (device_info.fAuthenticated != FALSE || device_info.fRemembered != FALSE);
+		dev.connected = (device_info.fConnected != FALSE);
+		res.push_back(std::move(dev));
 	} while (BluetoothFindNextDevice(dev_find_handle, &device_info));
 
 	// NO more device, close the device handle

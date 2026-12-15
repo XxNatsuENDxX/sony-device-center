@@ -128,3 +128,17 @@ TEST_CASE("A known V2 device still selects the V2 command set",
     REQUIRE(service.activeDevice() != nullptr);
     CHECK(service.activeDevice()->protocolVersion() == SonyProtocolVersion::V2);
 }
+
+TEST_CASE("V1 Extra Bass models never receive the V2 battery/power-off opcode 0x22",
+          "[core][protocol][v1][regression][extrabass]") {
+    for (const auto* modelName : {"WH-XB900N", "MDR-XB950N1"}) {
+        auto transport = makeTransport();
+        DeviceService service(transport, nullptr);
+
+        service.connect(DeviceAddress("11:22:33:44:55:66"), modelName);
+
+        REQUIRE(service.activeDevice() != nullptr);
+        CHECK(service.activeDevice()->protocolVersion() == SonyProtocolVersion::V1);
+        CHECK_FALSE(transport->sent(kPowerOffOnV1));
+    }
+}

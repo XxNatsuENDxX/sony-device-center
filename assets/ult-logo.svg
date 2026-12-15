@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Sony ULT">
+  <title>ULT</title>
+  <defs>
+    <radialGradient id="ultButtonBase" cx="42%" cy="32%" r="68%">
+      <stop offset="0%" stop-color="#272C3C"/>
+      <stop offset="68%" stop-color="#141720"/>
+      <stop offset="100%" stop-color="#0B0D13"/>
+    </radialGradient>
+    <linearGradient id="ultIridescent" x1="12%" y1="10%" x2="88%" y2="90%">
+      <stop offset="0%" stop-color="#67E8F9"/>
+      <stop offset="52%" stop-color="#818CF8"/>
+      <stop offset="100%" stop-color="#E879F9"/>
+    </linearGradient>
+  </defs>
+  <!-- Circular ULT WEAR physical button badge -->
+  <circle cx="32" cy="32" r="29.5" fill="url(#ultButtonBase)" stroke="url(#ultIridescent)" stroke-width="2.4"/>
+  <circle cx="32" cy="32" r="25.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.09" stroke-width="1"/>
+  <!-- Bold geometric wide-block ULT wordmark centered inside circle -->
+  <g fill="url(#ultIridescent)">
+    <!-- U -->
+    <path d="M13 24 H16.8 V34.8 C16.8 35.9 17.4 36.4 18.75 36.4 C20.1 36.4 20.7 35.9 20.7 34.8 V24 H24.5 V35.1 C24.5 38.4 22.3 40 18.75 40 C15.2 40 13 38.4 13 35.1 Z"/>
+    <!-- L -->
+    <path d="M27 24 H30.8 V36.3 H37.2 V40 H27 Z"/>
+    <!-- T -->
+    <path d="M38 24 H51 V27.7 H46.4 V40 H42.6 V27.7 H38 Z"/>
+  </g>
+</svg>

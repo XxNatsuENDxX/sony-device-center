@@ -173,3 +173,84 @@ TEST_CASE("DeviceProfileRegistry scopes noise layouts to verified models", "[pro
     for (auto name : {"WH-1000XM4", "WH-1000XM5", "WF-1000XM5", "Unknown"})
         CHECK(DeviceProfileRegistry::getProfileForDevice(name).capabilities.noiseControlLayout == NoiseControlLayout::Standard);
 }
+
+TEST_CASE("DeviceProfileRegistry identifies ULT WEAR and Extra Bass models with expected capabilities", "[protocol][profile][ult][extrabass]") {
+    const auto ult = DeviceProfileRegistry::getProfileForDevice("ULT WEAR");
+    CHECK(ult.model == SonyModel::ULTWear);
+    CHECK(ult.protocol == SonyProtocolVersion::V2);
+    CHECK(ult.capabilities.ultMode);
+    CHECK_FALSE(ult.capabilities.extraBass);
+
+    const auto xb910 = DeviceProfileRegistry::getProfileForDevice("WH-XB910N");
+    CHECK(xb910.model == SonyModel::WHXB910N);
+    CHECK(xb910.protocol == SonyProtocolVersion::V2);
+    CHECK(xb910.capabilities.extraBass);
+    CHECK_FALSE(xb910.capabilities.ultMode);
+    CHECK_FALSE(xb910.capabilities.dedicatedEbb);
+
+    const auto xb900 = DeviceProfileRegistry::getProfileForDevice("WH-XB900N");
+    CHECK(xb900.model == SonyModel::WHXB900N);
+    CHECK(xb900.protocol == SonyProtocolVersion::V1);
+    CHECK(xb900.capabilities.extraBass);
+    CHECK_FALSE(xb900.capabilities.dedicatedEbb);
+
+    const auto xb700 = DeviceProfileRegistry::getProfileForDevice("WH-XB700");
+    CHECK(xb700.model == SonyModel::WHXB700);
+    CHECK(xb700.protocol == SonyProtocolVersion::V1);
+    CHECK(xb700.capabilities.extraBass);
+
+    const auto xb950 = DeviceProfileRegistry::getProfileForDevice("MDR-XB950N1");
+    CHECK(xb950.model == SonyModel::MDRXB950N1);
+    CHECK(xb950.protocol == SonyProtocolVersion::V1);
+    CHECK(xb950.capabilities.extraBass);
+    CHECK(xb950.capabilities.dedicatedEbb);
+}
+
+TEST_CASE("DeviceProfileRegistry covers expanded Sony V1 and V2 lineup without ambiguity", "[protocol][profile][expanded]") {
+    struct Case {
+        const char* advertisedName;
+        SonyModel expectedModel;
+        SonyProtocolVersion expectedProtocol;
+        bool expectDualBattery;
+    };
+
+    const Case cases[] = {
+        {"WH-CH520",       SonyModel::WHCH520,      SonyProtocolVersion::V2, false},
+        {"WF-C700N",       SonyModel::WFC700N,      SonyProtocolVersion::V2, true},
+        {"WF-C710N",       SonyModel::WFC710N,      SonyProtocolVersion::V2, true},
+        {"WF-C500",        SonyModel::WFC500,       SonyProtocolVersion::V2, true},
+        {"WF-C510",        SonyModel::WFC510,       SonyProtocolVersion::V2, true},
+        {"LinkBuds",       SonyModel::LinkBuds,     SonyProtocolVersion::V2, true},
+        {"LinkBuds S",     SonyModel::LinkBudsS,    SonyProtocolVersion::V2, true},
+        {"LinkBuds Fit",   SonyModel::LinkBudsFit,  SonyProtocolVersion::V2, true},
+        {"LinkBuds Open",  SonyModel::LinkBudsOpen, SonyProtocolVersion::V2, true},
+        {"INZONE Buds",    SonyModel::INZONEBuds,   SonyProtocolVersion::V2, true},
+        {"Float Run",      SonyModel::FloatRun,     SonyProtocolVersion::V2, false},
+        {"MDR-1000X",      SonyModel::MDR1000X,     SonyProtocolVersion::V1, false},
+        {"WH-1000XM2",     SonyModel::WH1000XM2,    SonyProtocolVersion::V1, false},
+        {"WF-1000X",       SonyModel::WF1000X,      SonyProtocolVersion::V1, true},
+        {"WF-1000XM3",     SonyModel::WF1000XM3,    SonyProtocolVersion::V1, true},
+        {"WI-1000X",       SonyModel::WI1000X,      SonyProtocolVersion::V1, false},
+        {"WI-1000XM2",     SonyModel::WI1000XM2,    SonyProtocolVersion::V1, false},
+        {"WH-H900N",       SonyModel::WHH900N,      SonyProtocolVersion::V1, false},
+        {"WH-H910N",       SonyModel::WHH910N,      SonyProtocolVersion::V1, false},
+        {"WH-H800",        SonyModel::WHH800,       SonyProtocolVersion::V1, false},
+        {"WH-CH700N",      SonyModel::WHCH700N,     SonyProtocolVersion::V1, false},
+        {"WH-CH710N",      SonyModel::WHCH710N,     SonyProtocolVersion::V1, false},
+        {"WH-CH510",       SonyModel::WHCH510,      SonyProtocolVersion::V1, false},
+        {"WI-C600N",       SonyModel::WIC600N,      SonyProtocolVersion::V1, false},
+        {"WF-SP800N",      SonyModel::WFSP800N,     SonyProtocolVersion::V1, true},
+        {"WF-SP700N",      SonyModel::WFSP700N,     SonyProtocolVersion::V1, true},
+        {"WF-XB700",       SonyModel::WFXB700,      SonyProtocolVersion::V1, true},
+        {"MDR-XB950BT",    SonyModel::MDRXB950BT,   SonyProtocolVersion::V1, false},
+    };
+
+    for (const auto& tc : cases) {
+        const auto profile = DeviceProfileRegistry::getProfileForDevice(tc.advertisedName);
+        INFO("Model: " << tc.advertisedName);
+        CHECK(profile.model == tc.expectedModel);
+        CHECK(profile.protocol == tc.expectedProtocol);
+        CHECK(profile.capabilities.battery);
+        CHECK(profile.capabilities.dualBattery == tc.expectDualBattery);
+    }
+}

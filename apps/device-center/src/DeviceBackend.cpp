@@ -27,11 +27,14 @@ void DeviceBackend::start() {
         if (!_service) {
             _usingIpc = _ipc.isDaemonRunning();
             if (!_usingIpc) {
+                auto localService = std::make_shared<core::DeviceService>(
+                    transport::createPlatformTransport(),
+                    transport::createPlatformDiscovery());
+                localService->setAutoReconnect(false);
                 {
                     std::lock_guard lock(_serviceMutex);
-                    _service = std::make_shared<core::DeviceService>(transport::createPlatformTransport(), transport::createPlatformDiscovery());
+                    _service = std::move(localService);
                 }
-                _service->startAutoConnect();
             }
         }
         publish();
@@ -92,9 +95,14 @@ void DeviceBackend::command(QByteArray bytes, quint64 generation) {
     if (_stopped || _stopRequested) return;
     try {
         const auto cmd = Json::parse(bytes.toStdString());
-        const auto data = request(cmd.at("method").get<std::string>(), cmd.value("params",Json::object()));
+        const auto methodName = cmd.at("method").get<std::string>();
+        const auto data = request(methodName, cmd.value("params",Json::object()));
         subscribe();
         emit snapshotReady(QByteArray::fromStdString(data.dump()), _generation);
+        if (methodName == "connect" || methodName == "disconnect") {
+            try { emit devicesReady(QByteArray::fromStdString(request("devices").dump())); }
+            catch (...) {}
+        }
     } catch (const std::exception& ex) { emit error(QString::fromUtf8(ex.what()), _generation); }
     emit completed(_generation);
 }

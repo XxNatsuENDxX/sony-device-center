@@ -23,10 +23,11 @@ jobs:
       - name: Compare
         run: |
           tag="${GITHUB_REF_NAME#v}"
+          tag_base="${tag%%-*}"
           proj=$(sed -n 's/^project(SonyDeviceCenter VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
-          echo "tag=$tag project=$proj"
-          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$tag" != "$proj" ]; then
-            echo "::error::tag v$tag does not match project(VERSION $proj) in CMakeLists.txt"
+          echo "tag=$tag tag_base=$tag_base project=$proj"
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$tag_base" != "$proj" ]; then
+            echo "::error::tag v$tag (base $tag_base) does not match project(VERSION $proj) in CMakeLists.txt"
             exit 1
           fi
 
@@ -271,9 +272,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
+          PRERELEASE_FLAG=""
+          if [[ "$TAG" == *-* ]]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber
-            gh release edit "$TAG" --notes-file notes.md
+            gh release edit "$TAG" --notes-file notes.md $PRERELEASE_FLAG
           else
-            gh release create "$TAG" dist/* --title "$TAG" --notes-file notes.md
+            gh release create "$TAG" dist/* --title "$TAG" --notes-file notes.md $PRERELEASE_FLAG
           fi

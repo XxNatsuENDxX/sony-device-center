@@ -10,6 +10,7 @@ add_library(sony-transport
     src/Logger.cpp
     src/PlatformTransport.cpp
     src/SonyDeviceFilter.cpp
+    src/NativeRfcommBridge.cpp
 )
 
 target_compile_features(sony-transport PUBLIC cxx_std_20)
@@ -17,6 +18,7 @@ target_compile_features(sony-transport PUBLIC cxx_std_20)
 target_include_directories(sony-transport
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../third_party>
         $<INSTALL_INTERFACE:include>
     PRIVATE
         "${SONYBRIDGE_CLIENT_DIR}"
@@ -47,6 +49,7 @@ if(UNIX AND NOT APPLE)
     endif()
 elseif(WIN32)
     target_sources(sony-transport PRIVATE
+        src/WindowsHybridTransport.cpp
         "${SONYBRIDGE_CLIENT_DIR}/windows/WindowsBluetoothConnector.cpp"
         # WindowsBluetoothConnector calls MACStringToLong / MACBytesToString.
         "${SONYBRIDGE_CLIENT_DIR}/ByteMagic.cpp"
@@ -54,7 +57,7 @@ elseif(WIN32)
     target_include_directories(sony-transport PRIVATE
         "${SONYBRIDGE_CLIENT_DIR}/windows"
     )
-    target_link_libraries(sony-transport PUBLIC bthprops ws2_32)
+    target_link_libraries(sony-transport PUBLIC bthprops ws2_32 advapi32)
     target_compile_definitions(sony-transport PUBLIC SONY_HAS_WINDOWS_BLUETOOTH=1)
 elseif(APPLE)
     target_sources(sony-transport PRIVATE

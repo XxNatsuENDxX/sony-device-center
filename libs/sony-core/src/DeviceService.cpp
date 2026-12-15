@@ -39,12 +39,13 @@ std::vector<DiscoveredDevice> DeviceService::discoverDevices() {
 
 void DeviceService::connect(const transport::DeviceAddress& address, std::string_view name) {
     std::lock_guard lock(_mutex);
-    _target = address.str(); _automatic = true; _retrySeconds = 1;
+    _target = address.str(); _automatic = _autoReconnectEnabled; _retrySeconds = 1;
     try { _connect(address, name); }
     catch (const std::exception& ex) {
         _wasConnected = false;
         if (_device) _device->disconnect();
-        _lastError = ex.what(); _connectionState = "retrying";
+        _lastError = ex.what();
+        _connectionState = _autoReconnectEnabled ? "retrying" : "disconnected";
         _nextAttempt = _now() + std::chrono::seconds(1); throw;
     }
 }
@@ -102,6 +103,13 @@ void DeviceService::startAutoConnect(std::string address) {
     _target = std::move(address); _automatic = true; _retrySeconds = 1;
     _nextAttempt = _now(); _connectionState = "searching";
 }
+void DeviceService::setAutoReconnect(bool enabled) noexcept {
+    std::lock_guard lock(_mutex);
+    _autoReconnectEnabled = enabled;
+    if (!enabled) {
+        _automatic = false;
+    }
+}
 std::string DeviceService::connectionState() const {
     std::lock_guard lock(_mutex);
     return _connectionState == "connected" && !isConnected() ? "retrying" : _connectionState;
@@ -119,6 +127,12 @@ void DeviceService::tick() {
         if (_now() >= _nextBattery) {
             _device->refreshBattery(); _nextBattery = _now() + std::chrono::seconds(30);
         }
+        return;
+    }
+    if (_wasConnected && !_automatic) {
+        _wasConnected = false;
+        if (_device) _device->disconnect();
+        _connectionState = "disconnected";
         return;
     }
     if (!_automatic) return;

@@ -330,6 +330,32 @@ TEST_CASE("ProtocolV1: reads and writes Speak-to-Chat via Smart Talking Mode", "
     }
 }
 
+TEST_CASE("ProtocolV1: reads and writes pause-when-taken-off and rejects Table 2 wearing query", "[protocol][v1][wearing]")
+{
+    ReplyingFakeTransport fake;
+    SonyProtocolSession session(&fake);
+    session.connect("11:22:33:44:55:66");
+    ProtocolV1 v1(session);
+
+    REQUIRE_THROWS_AS(v1.getWearingState(), SonyException);
+    REQUIRE(fake.sentCount() == 0);
+
+    fake.queueReply({
+        SonyFrame{ .type = DataType::Ack, .sequence = 0 },
+        SonyFrame{ .type = DataType::DataMdr, .sequence = 1, .payload = {0xf7, 0x03, 0x00, 0x01} }
+    });
+    REQUIRE(v1.getPauseWhenTakenOff() == true);
+    REQUIRE(firstRequestPayload(fake) == std::vector<uint8_t>{0xf6, 0x03});
+
+    fake.queueReply({ SonyFrame{ .type = DataType::Ack, .sequence = 1 } });
+    v1.setPauseWhenTakenOff(false);
+    REQUIRE(dataRequestPayloads(fake).back() == std::vector<uint8_t>{0xf8, 0x03, 0x00, 0x00});
+
+    fake.queueReply({ SonyFrame{ .type = DataType::Ack, .sequence = 2 } });
+    v1.setPauseWhenTakenOff(true);
+    REQUIRE(dataRequestPayloads(fake).back() == std::vector<uint8_t>{0xf8, 0x03, 0x00, 0x01});
+}
+
 TEST_CASE("ProtocolV1: unsupported features throw Unsupported", "[protocol][v1]")
 {
     FakeTransport fake;
@@ -342,5 +368,60 @@ TEST_CASE("ProtocolV1: unsupported features throw Unsupported", "[protocol][v1]"
     REQUIRE_THROWS_AS(v1.setDsee(true), SonyException);
     REQUIRE_THROWS_AS(v1.getAdaptiveVolume(), SonyException);
     REQUIRE_THROWS_AS(v1.getAutoPowerOff(), SonyException);
+    REQUIRE_THROWS_AS(v1.getUltMode(), SonyException);
     REQUIRE(fake.sentCount() == 0);
+}
+
+TEST_CASE("ProtocolV1: reads and writes dedicated Extra Bass Boost (0x56/0x58 type 0x02)", "[protocol][v1][extrabass]")
+{
+    ReplyingFakeTransport fake;
+    SonyProtocolSession session(&fake);
+    session.connect("11:22:33:44:55:66");
+    ProtocolV1 v1(session);
+
+    // Negative signed byte (-4 = 0xFC)
+    fake.queueReply({
+        SonyFrame{.type = DataType::Ack, .sequence = 0},
+        SonyFrame{.type = DataType::DataMdr, .sequence = 1, .payload = {0x57, 0x02, 0xFC}}
+    });
+    CHECK(v1.getExtraBassLevel() == -4);
+    CHECK(firstRequestPayload(fake) == std::vector<uint8_t>{0x56, 0x02});
+
+    // Set +8 (clamps out-of-range +15 -> +10 = 0x0A)
+    fake.queueReply({SonyFrame{.type = DataType::Ack, .sequence = 1}});
+    v1.setExtraBassLevel(15);
+    CHECK(dataRequestPayloads(fake).back() == std::vector<uint8_t>{0x58, 0x02, 0x0A});
+}
+
+TEST_CASE("ProtocolV1: reads model name and physical color via 0x04/0x05 without emitting 0x22", "[protocol][v1][deviceinfo]")
+{
+    ReplyingFakeTransport fake;
+    SonyProtocolSession session(&fake);
+    session.connect("11:22:33:44:55:66");
+    ProtocolV1 v1(session);
+
+    // 04 01 -> 05 01 0A "WH-1000XM4"
+    fake.queueReply({
+        SonyFrame{.type = DataType::Ack, .sequence = 0},
+        SonyFrame{.type = DataType::DataMdr, .sequence = 1,
+                  .payload = {0x05, 0x01, 10, 'W', 'H', '-', '1', '0', '0', '0', 'X', 'M', '4'}}
+    });
+    // 04 03 -> 05 03 <series=0x11> <color=Silver=0x03>
+    fake.queueReply({
+        SonyFrame{.type = DataType::Ack, .sequence = 1},
+        SonyFrame{.type = DataType::DataMdr, .sequence = 0, .payload = {0x05, 0x03, 0x11, 0x03}}
+    });
+
+    const DeviceModelInfo info = v1.getDeviceModelInfo();
+    CHECK(info.modelName == "WH-1000XM4");
+    CHECK(info.series == 0x11);
+    CHECK(info.color == DeviceColor::Silver);
+
+    const auto sent = dataRequestPayloads(fake);
+    REQUIRE(sent.size() == 2);
+    CHECK(sent[0] == std::vector<uint8_t>{0x04, 0x01});
+    CHECK(sent[1] == std::vector<uint8_t>{0x04, 0x03});
+    for (const auto& payload : sent) {
+        CHECK(payload.at(0) != 0x22);
+    }
 }

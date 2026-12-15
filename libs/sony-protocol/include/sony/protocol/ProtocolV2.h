@@ -17,7 +17,8 @@ public:
     // detailedBattery collects L/R/case even when the aggregate reply succeeds.
     explicit ProtocolV2(SonyProtocolSession& session, bool tenBandEqualizer = false,
                         NoiseControlLayout noiseControlLayout = NoiseControlLayout::Standard,
-                        bool detailedBattery = false);
+                        bool detailedBattery = false,
+                        bool ultModeSupported = false);
     ~ProtocolV2() override = default;
 
     [[nodiscard]] ProtocolGeneration generation() const noexcept override {
@@ -41,6 +42,7 @@ public:
 
     std::string getFirmwareVersion() override;
     std::string getCodec() override;
+    DeviceModelInfo getDeviceModelInfo() override;
 
     int getAutoPowerOff() override;
     void setAutoPowerOff(int index) override;
@@ -51,13 +53,42 @@ public:
     bool getAdaptiveVolume() override;
     void setAdaptiveVolume(bool enabled) override;
 
+    WearingState getWearingState() override;
+    bool getPauseWhenTakenOff() override;
+    void setPauseWhenTakenOff(bool enabled) override;
+
+    UltMode getUltMode() override;
+    void setUltMode(UltMode mode) override;
+    void syncEqualizerState(const EqualizerState& state) override;
+
+    bool getMultipoint() override;
+    void setMultipoint(bool enabled) override;
+    [[nodiscard]] std::optional<uint8_t> multipointSettingSlot() const noexcept override;
+    ConnectionPriority getConnectionPriority() override;
+    void setConnectionPriority(ConnectionPriority priority) override;
+    std::string getDseeType() override;
+    std::optional<bool> getDseeActive() override;
+    void confirmFixedMessageAlert(uint8_t messageType) override;
+
 private:
     SonyProtocolSession& _session;
     std::mutex _mutex;
     bool _tenBandEqualizer;
     NoiseControlLayout _noiseControlLayout;
     bool _detailedBattery;
+    bool _ultModeSupported{false};
+    int _lastEqPreset{0};
+    int _lastClearBass{0};
+    std::vector<int> _lastEqBands{0, 0, 0, 0, 0};
+    UltMode _lastUltMode{UltMode::Off};
+    uint8_t _connectionModeSubtype{0x00};
+    std::optional<uint8_t> _multipointGsSlot;
+    bool _multipointSlotProbed{false};
+    std::optional<uint8_t> _findMultipointSlot();
     SonyFrame _queryNoiseControl();
+    EqualizerState _queryUltEqualizer();
+    void _sendUltEqualizer(int preset, UltMode ultMode, int clearBass,
+                           const std::vector<int>& bands, bool sendBands);
 };
 
 } // namespace sony::protocol

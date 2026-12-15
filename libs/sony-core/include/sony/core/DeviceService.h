@@ -20,6 +20,7 @@ public:
 
     void tick() override;
     void startAutoConnect(std::string address = {}) override;
+    void setAutoReconnect(bool enabled) noexcept;
     std::string connectionState() const override;
     std::string selectedAddress() const override;
     std::string lastError() const override;
@@ -39,6 +40,7 @@ private:
     mutable std::recursive_mutex _mutex;
     Now _now;
     bool _automatic{false};
+    bool _autoReconnectEnabled{true};
     bool _wasConnected{false};
     unsigned _retrySeconds{1};
     Clock::time_point _nextAttempt{}, _nextSettings{}, _nextBattery{};
