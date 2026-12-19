@@ -232,7 +232,7 @@ public:
     HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR, const PROPERTYKEY) override { return S_OK; }
 
     HRESULT STDMETHODCALLTYPE OnDefaultDeviceChanged(EDataFlow flow, ERole role, LPCWSTR) override {
-        if (flow != eRender || role != eConsole) {
+        if (flow != eRender || (role != eConsole && role != eMultimedia)) {
             return S_OK;
         }
         std::function<void()> cb;

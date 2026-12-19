@@ -245,7 +245,8 @@ void SonyDevice::_onNotification(const protocol::SonyFrame& frame) {
     std::string feature;
     {
         std::lock_guard lock(_stateMutex);
-        if (!_dispatcher.parseNotification(frame, _state, false)) return;
+        const bool isV1 = (_version == SonyProtocolVersion::V1);
+        if (!_dispatcher.parseNotification(frame, _state, false, isV1)) return;
         if (frame.payload.empty()) return;
         const auto opcode = frame.payload[0];
         if (opcode == 0x99) {
@@ -253,7 +254,7 @@ void SonyDevice::_onNotification(const protocol::SonyFrame& frame) {
         }
         if (frame.type == protocol::DataType::DataMdrNo2) {
             feature = "wearingStatus";
-        } else if (opcode == 0x23 || opcode == 0x25) {
+        } else if (opcode == 0x23 || opcode == 0x25 || (isV1 && (opcode == 0x11 || opcode == 0x13))) {
             feature = "battery";
         } else if (opcode == 0x13 || opcode == 0x15) {
             feature = (frame.payload.size() >= 2 && frame.payload[1] == 0x02) ? "codec" : "dsee";
@@ -736,6 +737,7 @@ void SonyDevice::_markError(const std::string& feature, const SonyException& ex)
 void SonyDevice::refreshDeviceInfo() {
     if (!_protocol || !isConnected()) return;
     const auto info = _protocol->getDeviceModelInfo();
+    bool upgradedProfile = false;
     {
         std::lock_guard lock(_stateMutex);
         if (!info.modelName.empty()) {
@@ -743,8 +745,41 @@ void SonyDevice::refreshDeviceInfo() {
         }
         _state.deviceColor = info.color;
         _deviceInfoQueried = true;
+
+        if (_profile.model == protocol::SonyModel::Unknown && !info.modelName.empty()) {
+            const auto identified = protocol::DeviceProfileRegistry::getProfileForDevice(info.modelName);
+            // Safety gate: never switch V1 -> V2 mid-session (opcode 0x22 is POWER OFF on V1).
+            if (identified.model != protocol::SonyModel::Unknown && identified.protocol == _version) {
+                _profile = identified;
+                _capabilities = identified.capabilities;
+                const bool isMacName = (_name.size() == 17 && _name[2] == ':' && _name[5] == ':' &&
+                                        _name[8] == ':' && _name[11] == ':' && _name[14] == ':');
+                if (_name.empty() || _name == "Unknown" || isMacName) {
+                    _name = info.modelName;
+                }
+                const auto& c = _capabilities;
+                for (const auto& [featName, supported] : std::initializer_list<std::pair<std::string, bool>>{
+                    {"battery", c.battery}, {"noiseControl", c.noiseCancelling || c.ambientSound},
+                    {"equalizer", c.equalizer}, {"ultMode", c.ultMode}, {"extraBass", c.extraBass},
+                    {"dsee", c.dsee}, {"codec", c.codecInfo}, {"firmware", c.firmwareInfo},
+                    {"speakToChat", c.speakToChat}, {"adaptiveVolume", c.adaptiveVolume}, {"autoPowerOff", c.autoPowerOff},
+                    {"wearingStatus", c.wearSensor && _version == SonyProtocolVersion::V2},
+                    {"pauseWhenTakenOff", c.wearSensor},
+                    {"multipoint", c.multipoint && _version == SonyProtocolVersion::V2},
+                    {"connectionPriority", c.connectionPriority && _version == SonyProtocolVersion::V2}}) {
+                    auto& avail = _state.features[featName].availability;
+                    if (supported && avail == "unsupported") {
+                        avail = "unknown";
+                    }
+                }
+                upgradedProfile = true;
+            }
+        }
     }
     _dispatcher.dispatch(protocol::DeviceStateChanged{snapshot()});
+    if (upgradedProfile) {
+        refreshBattery();
+    }
 }
 
 void SonyDevice::refreshSettingsStep() {

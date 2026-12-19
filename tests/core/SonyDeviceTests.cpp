@@ -354,3 +354,120 @@ TEST_CASE("Live hardware ULT WEAR protocol and stability diagnostic", "[.hardwar
 
     dev.disconnect();
 }
+
+TEST_CASE("SonyDevice WH-1000XM4 handles late/unsolicited V1 0x11 and 0x13 battery frames", "[core][device][v1][battery]") {
+    class V1BatteryFakeTransport : public FakeTransport {
+    public:
+        size_t send(std::span<const std::byte> data) override {
+            size_t res = FakeTransport::send(data);
+            if (!data.empty()) {
+                std::vector<uint8_t> bytes(data.size());
+                std::transform(data.begin(), data.end(), bytes.begin(), [](std::byte b) {
+                    return static_cast<uint8_t>(b);
+                });
+                try {
+                    auto frame = FrameCodec::decode(bytes);
+                    if (frame.type == DataType::DataMdr && !frame.payload.empty()) {
+                        opcodesSent.push_back(frame.payload[0]);
+                        queueIncoming(FrameCodec::encode(SonyFrame{.type = DataType::Ack, .sequence = frame.sequence}));
+                    }
+                } catch (...) {}
+            }
+            return res;
+        }
+        std::vector<uint8_t> opcodesSent;
+    };
+
+    auto transport = std::make_shared<V1BatteryFakeTransport>();
+    SonyDevice dev(transport, SonyProtocolVersion::V1);
+    dev.connect(DeviceAddress("11:22:33:44:55:66"), "WH-1000XM4");
+
+    // Late 0x11 0x00 reply arrives after timeout
+    transport->queueIncoming(FrameCodec::encode(SonyFrame{
+        .type = DataType::DataMdr, .sequence = 0, .payload = {0x11, 0x00, 77, 0x00}
+    }));
+    std::this_thread::sleep_for(std::chrono::milliseconds(80));
+    auto snap = dev.snapshot();
+    REQUIRE(snap->battery.main.has_value());
+    CHECK(*snap->battery.main == 77);
+    CHECK(snap->features.at("battery").availability == "valid");
+
+    // Unsolicited 0x13 0x00 notification updates battery
+    transport->queueIncoming(FrameCodec::encode(SonyFrame{
+        .type = DataType::DataMdr, .sequence = 1, .payload = {0x13, 0x00, 63, 0x01}
+    }));
+    std::this_thread::sleep_for(std::chrono::milliseconds(80));
+    snap = dev.snapshot();
+    REQUIRE(snap->battery.main.has_value());
+    CHECK(*snap->battery.main == 63);
+    CHECK(snap->battery.charging);
+    CHECK(snap->features.at("battery").availability == "valid");
+
+    // Never sent V2 battery / V1 power-off opcode 0x22
+    CHECK(std::find(transport->opcodesSent.begin(), transport->opcodesSent.end(), 0x22) == transport->opcodesSent.end());
+    dev.disconnect();
+}
+
+TEST_CASE("SonyDevice upgrades unknown MAC-named V1 device to WH-1000XM4 via refreshDeviceInfo without sending 0x22", "[core][device][v1][battery]") {
+    class UnnamedXm4Transport : public FakeTransport {
+    public:
+        size_t send(std::span<const std::byte> data) override {
+            size_t res = FakeTransport::send(data);
+            if (!data.empty()) {
+                std::vector<uint8_t> bytes(data.size());
+                std::transform(data.begin(), data.end(), bytes.begin(), [](std::byte b) {
+                    return static_cast<uint8_t>(b);
+                });
+                try {
+                    auto frame = FrameCodec::decode(bytes);
+                    if (frame.type == DataType::DataMdr && !frame.payload.empty()) {
+                        opcodesSent.push_back(frame.payload[0]);
+                        queueIncoming(FrameCodec::encode(SonyFrame{.type = DataType::Ack, .sequence = frame.sequence}));
+                        if (frame.payload.size() >= 2 && frame.payload[0] == 0x04 && frame.payload[1] == 0x01) {
+                            queueIncoming(FrameCodec::encode(SonyFrame{
+                                .type = DataType::DataMdr,
+                                .sequence = _nextSeq++,
+                                .payload = {0x05, 0x01, 10, 'W', 'H', '-', '1', '0', '0', '0', 'X', 'M', '4'}
+                            }));
+                        } else if (frame.payload.size() >= 2 && frame.payload[0] == 0x04 && frame.payload[1] == 0x03) {
+                            queueIncoming(FrameCodec::encode(SonyFrame{
+                                .type = DataType::DataMdr,
+                                .sequence = _nextSeq++,
+                                .payload = {0x05, 0x03, 0x11, 0x02}
+                            }));
+                        } else if (frame.payload.size() >= 2 && frame.payload[0] == 0x10 && frame.payload[1] == 0x00) {
+                            queueIncoming(FrameCodec::encode(SonyFrame{
+                                .type = DataType::DataMdr,
+                                .sequence = _nextSeq++,
+                                .payload = {0x11, 0x00, 88, 0x00}
+                            }));
+                        }
+                    }
+                } catch (...) {}
+            }
+            return res;
+        }
+        std::vector<uint8_t> opcodesSent;
+    private:
+        uint8_t _nextSeq{0};
+    };
+
+    auto transport = std::make_shared<UnnamedXm4Transport>();
+    SonyDevice dev(transport, SonyProtocolVersion::V1);
+    dev.connect(DeviceAddress("AA:BB:CC:DD:EE:FF"), "AA:BB:CC:DD:EE:FF");
+    REQUIRE(dev.profile().model == SonyModel::Unknown);
+    REQUIRE_FALSE(dev.capabilities().battery);
+
+    dev.refreshDeviceInfo();
+    CHECK(dev.profile().model == SonyModel::WH1000XM4);
+    CHECK(dev.protocolVersion() == SonyProtocolVersion::V1);
+    CHECK(dev.name() == "WH-1000XM4");
+    CHECK(dev.capabilities().battery);
+
+    const auto snap = dev.snapshot();
+    REQUIRE(snap->battery.main.has_value());
+    CHECK(*snap->battery.main == 88);
+    CHECK(snap->features.at("battery").availability == "valid");
+    CHECK(std::find(transport->opcodesSent.begin(), transport->opcodesSent.end(), 0x22) == transport->opcodesSent.end());
+    dev.disconnect();
+}

@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include "sony/protocol/ProtocolV1.h"
+#include "sony/protocol/DeviceEventDispatcher.h"
 #include "sony/protocol/FrameCodec.h"
 #include "sony/transport/FakeTransport.h"
 #include "ReplyingFakeTransport.h"
@@ -423,5 +424,95 @@ TEST_CASE("ProtocolV1: reads model name and physical color via 0x04/0x05 without
     CHECK(sent[1] == std::vector<uint8_t>{0x04, 0x03});
     for (const auto& payload : sent) {
         CHECK(payload.at(0) != 0x22);
+    }
+}
+
+TEST_CASE("ProtocolV1: invalid single battery 0xFF falls through to dual query without sending 0x22", "[protocol][v1][battery]")
+{
+    ReplyingFakeTransport fake;
+    SonyProtocolSession session(&fake);
+    session.connect("11:22:33:44:55:66");
+    ProtocolV1 v1(session);
+
+    // 10 00 -> 11 00 FF 00 (unknown / invalid)
+    fake.queueReply({
+        SonyFrame{.type = DataType::Ack, .sequence = 0},
+        SonyFrame{.type = DataType::DataMdr, .sequence = 1, .payload = {0x11, 0x00, 0xFF, 0x00}}
+    });
+    // 10 01 -> 11 01 72 00 00 00 (WH-1000XM4 single-cell echo)
+    fake.queueReply({
+        SonyFrame{.type = DataType::Ack, .sequence = 1},
+        SonyFrame{.type = DataType::DataMdr, .sequence = 0, .payload = {0x11, 0x01, 72, 0x00, 0x00, 0x00}}
+    });
+
+    const auto bat = v1.getBattery();
+    REQUIRE(bat.main.has_value());
+    CHECK(*bat.main == 72);
+    CHECK_FALSE(bat.charging);
+
+    const auto sent = dataRequestPayloads(fake);
+    REQUIRE(sent.size() == 3);
+    CHECK(sent[0] == std::vector<uint8_t>{0x10, 0x00});
+    CHECK(sent[1] == std::vector<uint8_t>{0x10, 0x01});
+    CHECK(sent[2] == std::vector<uint8_t>{0x10, 0x02});
+    for (const auto& payload : sent) {
+        CHECK(payload.at(0) != 0x22);
+    }
+}
+
+TEST_CASE("DeviceEventDispatcher: parses V1 0x11/0x13 battery frames without colliding with V2 codec notifications", "[protocol][v1][battery]")
+{
+    DeviceEventDispatcher dispatcher;
+
+    // V1 single battery reply (0x11 0x00)
+    {
+        DeviceState state;
+        CHECK(dispatcher.parseNotification(
+            SonyFrame{.type = DataType::DataMdr, .payload = {0x11, 0x00, 68, 0x01}},
+            state, false, /*isProtocolV1=*/true));
+        REQUIRE(state.battery.main.has_value());
+        CHECK(*state.battery.main == 68);
+        CHECK(state.battery.charging);
+    }
+
+    // V1 unsolicited single battery notification (0x13 0x00)
+    {
+        DeviceState state;
+        CHECK(dispatcher.parseNotification(
+            SonyFrame{.type = DataType::DataMdr, .payload = {0x13, 0x00, 54, 0x00}},
+            state, false, /*isProtocolV1=*/true));
+        REQUIRE(state.battery.main.has_value());
+        CHECK(*state.battery.main == 54);
+        CHECK_FALSE(state.battery.charging);
+    }
+
+    // V1 over-ear dual echo notification (0x13 0x01)
+    {
+        DeviceState state;
+        CHECK(dispatcher.parseNotification(
+            SonyFrame{.type = DataType::DataMdr, .payload = {0x13, 0x01, 41, 0x00, 0x00, 0x00}},
+            state, false, /*isProtocolV1=*/true));
+        REQUIRE(state.battery.main.has_value());
+        CHECK(*state.battery.main == 41);
+        CHECK_FALSE(state.battery.left.has_value());
+        CHECK_FALSE(state.battery.right.has_value());
+    }
+
+    // V1 0x13 0x02 must NOT fall through to V2 codec parsing.
+    {
+        DeviceState state;
+        CHECK_FALSE(dispatcher.parseNotification(
+            SonyFrame{.type = DataType::DataMdr, .payload = {0x13, 0x02, 0x10}},
+            state, false, /*isProtocolV1=*/true));
+        CHECK(state.codec.empty());
+    }
+
+    // V2 0x13 0x02 still parses as codec (LDAC).
+    {
+        DeviceState state;
+        CHECK(dispatcher.parseNotification(
+            SonyFrame{.type = DataType::DataMdr, .payload = {0x13, 0x02, 0x10}},
+            state, false, /*isProtocolV1=*/false));
+        CHECK(state.codec == "LDAC");
     }
 }

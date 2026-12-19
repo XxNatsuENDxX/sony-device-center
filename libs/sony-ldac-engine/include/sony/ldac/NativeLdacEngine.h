@@ -131,6 +131,7 @@ public:
     void setQualityMode(LdacQualityMode qualityMode);
     void setPreferredSampleRate(uint32_t sampleRateHz);
     void setPreferredCodec(PreferredA2dpCodec codec);
+    void setAudioDeviceId(const std::string& audioDeviceId);
 
     // sony::transport::INativeRfcommProvider
     [[nodiscard]] bool isActive() const noexcept override;
@@ -269,6 +270,8 @@ private:
     AudioRingBuffer _ringBuffer{32768u};
     WasapiLoopbackCapture _audioCapture;
     AudioResampler _resampler;
+    uint32_t _captureSampleRateHz{48000u};
+    uint32_t _captureFormatGeneration{0u};
     LdacEncoder _ldacEncoder;
     AacEncoder _aacEncoder;
     std::vector<float> _resampledAccumulator;

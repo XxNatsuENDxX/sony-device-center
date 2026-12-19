@@ -70,12 +70,14 @@ BatteryState ProtocolV1::getBattery() {
     try {
         auto resp = _session.sendAndAwaitResponse(
             SonyFrame{ .type = DataType::DataMdr, .payload = {0x10, 0x00} },
-            0x11, 0x00, kTimeout);
+            0x11, 0x00, std::chrono::milliseconds(1500));
         if (resp.payload.size() >= 4) {
             const int level = static_cast<int>(resp.payload[2]);
             state.main = (level <= 100) ? std::optional<int>(level) : std::nullopt;
             state.charging = (resp.payload[3] == 1);
-            return state;
+            if (state.main.has_value()) {
+                return state;
+            }
         }
     } catch (const SonyException&) {}
 

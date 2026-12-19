@@ -61,8 +61,21 @@ void DeviceService::_connect(const transport::DeviceAddress& address, std::strin
     _device->connect(address, name);
     if (!_device->isConnected()) throw SonyException(SonyErrorCode::Disconnected, "Bluetooth link closed during initialization");
     _wasConnected = true; _connectionState = "connected"; _lastError.clear(); _retrySeconds = 1;
+    auto nextBatteryDelay = [this]() {
+        if (!_device || !_device->capabilities().battery) {
+            return std::chrono::seconds(30);
+        }
+        const auto snap = _device->snapshot();
+        if (snap) {
+            const auto it = snap->features.find("battery");
+            if (it != snap->features.end() && it->second.availability == "valid") {
+                return std::chrono::seconds(30);
+            }
+        }
+        return std::chrono::seconds(3);
+    };
     _nextSettings = _now() + std::chrono::seconds(5);
-    _nextBattery = _now() + std::chrono::seconds(30);
+    _nextBattery = _now() + nextBatteryDelay();
     Logger::info(LogCategory::Device, "Connected to " + std::string(name));
 }
 
@@ -125,7 +138,20 @@ void DeviceService::tick() {
             _nextSettings = _now() + std::chrono::milliseconds(500);
         }
         if (_now() >= _nextBattery) {
-            _device->refreshBattery(); _nextBattery = _now() + std::chrono::seconds(30);
+            _device->refreshBattery();
+            auto delay = std::chrono::seconds(30);
+            if (_device->capabilities().battery) {
+                const auto snap = _device->snapshot();
+                if (!snap) {
+                    delay = std::chrono::seconds(3);
+                } else {
+                    const auto it = snap->features.find("battery");
+                    if (it == snap->features.end() || it->second.availability != "valid") {
+                        delay = std::chrono::seconds(3);
+                    }
+                }
+            }
+            _nextBattery = _now() + delay;
         }
         return;
     }

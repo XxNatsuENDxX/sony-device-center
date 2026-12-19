@@ -105,6 +105,7 @@ void I18nManager::_initTranslations() {
     en["native_ldac_quality"]      = "Quality";
     en["native_ldac_rate"]         = "Sample Rate";
     en["native_ldac_audio_out"]    = "Windows Audio";
+    en["native_ldac_audio_default"] = "Windows Default (Auto)";
     en["native_ldac_no_winusb"]    = "The built-in LDAC engine is off — turn on Enable LDAC in the sidebar.";
     en["audio_engine_eyebrow"]     = "Native WinUSB Stack";
     en["audio_engine_title"]       = "Audio Engine & Codecs";
@@ -129,6 +130,9 @@ void I18nManager::_initTranslations() {
     en["native_ldac_use_desc"]     = "Switch from the standard Windows Bluetooth driver to the integrated libldac + BTstack WinUSB host.";
     en["scanner_auto_title"]       = "Auto-Scan for Nearby Sony Devices";
     en["scanner_auto_desc"]        = "Periodically scan Bluetooth and notify when an unpaired Sony headset is found.";
+    en["logs_title"]               = "Diagnostic Logs";
+    en["logs_desc"]                = "Export connection, protocol, and LDAC engine logs to a .txt file for troubleshooting.";
+    en["logs_export_btn"]          = "Export Logs (.txt)";
     en["scanner_scan_now"]         = "Scan Nearby";
     en["scanner_scanning"]         = "Scanning...";
     en["scanner_notif_title"]      = "Sony Device Found";
@@ -384,6 +388,7 @@ void I18nManager::_initTranslations() {
     pt["native_ldac_quality"]      = "Qualidade";
     pt["native_ldac_rate"]         = "Taxa de Amostragem";
     pt["native_ldac_audio_out"]    = "Áudio do Windows";
+    pt["native_ldac_audio_default"] = "Padrão do Windows (Auto)";
     pt["native_ldac_no_winusb"]    = "O motor LDAC integrado está desativado — ative \"Ativar LDAC\" na barra lateral.";
     pt["audio_engine_eyebrow"]     = "Stack WinUSB Nativo";
     pt["audio_engine_title"]       = "Motor de Áudio e Codecs";
@@ -408,6 +413,9 @@ void I18nManager::_initTranslations() {
     pt["native_ldac_use_desc"]     = "Alterna do driver Bluetooth padrão do Windows para o host integrado libldac + BTstack WinUSB.";
     pt["scanner_auto_title"]       = "Busca Automática de Dispositivos Sony";
     pt["scanner_auto_desc"]        = "Busca periodicamente via Bluetooth e notifica ao encontrar fones Sony não pareados.";
+    pt["logs_title"]               = "Logs de diagnóstico";
+    pt["logs_desc"]                = "Exporte os logs de conexão, protocolo e motor LDAC para um arquivo .txt para diagnóstico.";
+    pt["logs_export_btn"]          = "Exportar logs (.txt)";
     pt["scanner_scan_now"]         = "Buscar Próximos";
     pt["scanner_scanning"]         = "Buscando...";
     pt["scanner_notif_title"]      = "Dispositivo Sony Encontrado";
@@ -663,6 +671,7 @@ void I18nManager::_initTranslations() {
     es["native_ldac_quality"]      = "Calidad";
     es["native_ldac_rate"]         = "Frecuencia";
     es["native_ldac_audio_out"]    = "Audio Windows";
+    es["native_ldac_audio_default"] = "Audio predeterminado de Windows (Auto)";
     es["native_ldac_no_winusb"]    = "El motor nativo LDAC está desactivado — activa «Activar LDAC» en la barra lateral.";
     es["audio_engine_eyebrow"]     = "Stack Nativo WinUSB";
     es["audio_engine_title"]       = "Motor de Audio y Códecs";
@@ -687,6 +696,9 @@ void I18nManager::_initTranslations() {
     es["native_ldac_use_desc"]     = "Cambia del controlador Bluetooth estándar de Windows al motor integrado libldac + BTstack WinUSB.";
     es["scanner_auto_title"]       = "Búsqueda Automática de Dispositivos Sony";
     es["scanner_auto_desc"]        = "Escanea Bluetooth periódicamente y notifica al detectar auriculares Sony sin emparejar.";
+    es["logs_title"]               = "Registros de diagnóstico";
+    es["logs_desc"]                = "Exporta los logs de conexión, protocolo y motor LDAC a un archivo .txt para diagnóstico.";
+    es["logs_export_btn"]          = "Exportar logs (.txt)";
     es["scanner_scan_now"]         = "Buscar Cercanos";
     es["scanner_scanning"]         = "Buscando...";
     es["scanner_notif_title"]      = "Dispositivo Sony Encontrado";
@@ -942,6 +954,7 @@ void I18nManager::_initTranslations() {
     de["native_ldac_quality"]      = "Qualität";
     de["native_ldac_rate"]         = "Abtastrate";
     de["native_ldac_audio_out"]    = "Windows Audio";
+    de["native_ldac_audio_default"] = "Windows-Standard (Auto)";
     de["native_ldac_no_winusb"]    = "Die native LDAC-Engine ist aus — aktiviere «LDAC aktivieren» in der Seitenleiste.";
     de["audio_engine_eyebrow"]     = "Nativer WinUSB-Stack";
     de["audio_engine_title"]       = "Audio-Engine & Codecs";
@@ -966,6 +979,9 @@ void I18nManager::_initTranslations() {
     de["native_ldac_use_desc"]     = "Wechselt vom Standard-Windows-Bluetooth-Treiber zum integrierten libldac + BTstack WinUSB-Host.";
     de["scanner_auto_title"]       = "Sony-Geräte automatisch suchen";
     de["scanner_auto_desc"]        = "Sucht regelmäßig per Bluetooth und benachrichtigt bei ungekoppelten Sony-Kopfhörern.";
+    de["logs_title"]               = "Diagnoseprotokolle";
+    de["logs_desc"]                = "Exportiert Verbindungs-, Protokoll- und LDAC-Engine-Logs als .txt-Datei zur Fehleranalyse.";
+    de["logs_export_btn"]          = "Protokolle exportieren (.txt)";
     de["scanner_scan_now"]         = "In der Nähe suchen";
     de["scanner_scanning"]         = "Suche...";
     de["scanner_notif_title"]      = "Sony-Gerät gefunden";
@@ -1221,6 +1237,7 @@ void I18nManager::_initTranslations() {
     fr["native_ldac_quality"]      = "Qualité";
     fr["native_ldac_rate"]         = "Échantillonnage";
     fr["native_ldac_audio_out"]    = "Audio Windows";
+    fr["native_ldac_audio_default"] = "Audio par défaut Windows (Auto)";
     fr["native_ldac_no_winusb"]    = "Le moteur LDAC natif est désactivé — activez «Activer LDAC» dans la barre latérale.";
     fr["audio_engine_eyebrow"]     = "Pile Native WinUSB";
     fr["audio_engine_title"]       = "Moteur Audio & Codecs";
@@ -1245,6 +1262,9 @@ void I18nManager::_initTranslations() {
     fr["native_ldac_use_desc"]     = "Bascule du pilote Bluetooth standard de Windows vers l'hôte intégré libldac + BTstack WinUSB.";
     fr["scanner_auto_title"]       = "Recherche Auto des Appareils Sony";
     fr["scanner_auto_desc"]        = "Analyse régulièrement le Bluetooth et notifie dès qu'un casque Sony non appairé est détecté.";
+    fr["logs_title"]               = "Journaux de diagnostic";
+    fr["logs_desc"]                = "Exporte les journaux de connexion, de protocole et du moteur LDAC dans un fichier .txt.";
+    fr["logs_export_btn"]          = "Exporter les logs (.txt)";
     fr["scanner_scan_now"]         = "Scanner";
     fr["scanner_scanning"]         = "Scan...";
     fr["scanner_notif_title"]      = "Appareil Sony Détecté";
@@ -1500,6 +1520,7 @@ void I18nManager::_initTranslations() {
     ja["native_ldac_quality"]      = "音質";
     ja["native_ldac_rate"]         = "サンプルレート";
     ja["native_ldac_audio_out"]    = "Windows オーディオ";
+    ja["native_ldac_audio_default"] = "Windows 既定のオーディオ (自動)";
     ja["native_ldac_no_winusb"]    = "内蔵 LDAC エンジンはオフです — サイドバーの「LDACを有効化」をオンにしてください。";
     ja["audio_engine_eyebrow"]     = "ネイティブ WinUSB スタック";
     ja["audio_engine_title"]       = "オーディオエンジン & コーデック";
@@ -1524,6 +1545,9 @@ void I18nManager::_initTranslations() {
     ja["native_ldac_use_desc"]     = "Windows 標準 Bluetooth ドライバーから内蔵 libldac + BTstack WinUSB ホストに切り替えます。";
     ja["scanner_auto_title"]       = "Sony デバイス自動スキャン";
     ja["scanner_auto_desc"]        = "Bluetooth を定期的にスキャンし、未ペアリングの Sony ヘッドホンを検出したら通知します。";
+    ja["logs_title"]               = "診断ログ";
+    ja["logs_desc"]                = "接続・プロトコル・LDAC エンジンのログをトラブルシューティング用に .txt ファイルへ保存します。";
+    ja["logs_export_btn"]          = "ログをエクスポート (.txt)";
     ja["scanner_scan_now"]         = "周辺をスキャン";
     ja["scanner_scanning"]         = "スキャン中...";
     ja["scanner_notif_title"]      = "Sony デバイスを検出";

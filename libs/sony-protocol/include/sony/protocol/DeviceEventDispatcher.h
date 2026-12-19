@@ -50,8 +50,8 @@ public:
 
     // Parses an incoming unsolicited frame/payload, mutates the state, and dispatches events.
     // Returns true if the notification was recognized and handled.
-    bool parseNotification(const SonyFrame& frame, DeviceState& inOutState, bool notify = true);
-    bool parseNotificationPayload(const std::vector<uint8_t>& payload, DeviceState& inOutState, bool notify = true);
+    bool parseNotification(const SonyFrame& frame, DeviceState& inOutState, bool notify = true, bool isProtocolV1 = false);
+    bool parseNotificationPayload(const std::vector<uint8_t>& payload, DeviceState& inOutState, bool notify = true, bool isProtocolV1 = false);
 
 private:
     std::mutex _mutex;

@@ -12,6 +12,7 @@ class QTimer;
 #ifdef SONY_HAS_NATIVE_LDAC_ENGINE
 namespace sony::ldac {
 class NativeLdacEngine;
+class WasapiOutputDeviceMonitor;
 struct NativeLdacStatus;
 struct WinUsbDriverPackageInfo;
 } // namespace sony::ldac
@@ -128,14 +129,19 @@ private:
     void _applySnapshot(const sony::ldac::NativeLdacStatus& snapshot);
     void _runDriverOperation(bool install, const QString& instanceId);
     void _applyWinUsbPackageInfo(const sony::ldac::WinUsbDriverPackageInfo& pkg);
+    void _refreshAudioOutputDevicesAsync();
     std::unique_ptr<sony::ldac::NativeLdacEngine> _engine;
+    std::unique_ptr<sony::ldac::WasapiOutputDeviceMonitor> _audioEndpointMonitor;
     QTimer* _telemetryTimer{nullptr};
+    QTimer* _audioRefreshDebounce{nullptr};
     std::atomic<bool> _destroying{false};
     std::atomic<bool> _driverInFlight{false};
     std::thread _driverThread;
     std::atomic<bool> _probeInFlight{false};
     std::atomic<bool> _pendingAutoStartAfterProbe{false};
     std::thread _probeThread;
+    std::atomic<bool> _audioRefreshInFlight{false};
+    std::thread _audioRefreshThread;
 #endif
 
     void _loadSettings();

@@ -7,9 +7,9 @@ import QtQuick.Shapes
 ApplicationWindow {
     id: window
     width: 1180
-    height: 780
+    height: 800
     minimumWidth: 980
-    minimumHeight: 660
+    minimumHeight: 620
     visible: true
     title: "Sony Device Center — " + window.effectiveDeviceName
     color: systemTheme.micaActive ? "transparent" : window.bg
@@ -22,6 +22,8 @@ ApplicationWindow {
         id: statusFooter
         color: window.surfaceLow
         height: statusText.implicitHeight + 22
+        Behavior on color { ColorAnimation { duration: window.tBase; easing.type: Easing.OutCubic } }
+        Behavior on height { NumberAnimation { duration: 220; easing.type: Easing.OutQuint } }
         layer.enabled: window.modalBlur > 0.01
         layer.effect: MultiEffect {
             blurEnabled: true
@@ -48,6 +50,7 @@ ApplicationWindow {
                 }
                 return controller.lastError.length ? window.danger : window.txtDim
             }
+            Behavior on color { ColorAnimation { duration: window.tBase; easing.type: Easing.OutCubic } }
             text: {
                 if (nativeLdac.useIntegratedEngine) {
                     if (nativeLdac.lastError.length) return nativeLdac.lastError
@@ -423,7 +426,8 @@ ApplicationWindow {
         heart:        "M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z",
         info:         "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z M12 16v-4 M12 8h.01",
         externalLink: "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6 M15 3h6v6 M10 14L21 3",
-        tray:         "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M2 14h6l2 2h4l2-2h6"
+        tray:         "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M2 14h6l2 2h4l2-2h6",
+        logFile:      "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6 M8 13h8 M8 17h5"
     })
 
     // ==========================================================
@@ -774,6 +778,7 @@ ApplicationWindow {
         color: active ? window.surfaceHi : (hovered ? window.surfaceHi : window.surface)
         Behavior on color { ColorAnimation { duration: window.tBase; easing.type: Easing.OutCubic } }
         Behavior on border.color { ColorAnimation { duration: window.tBase; easing.type: Easing.OutCubic } }
+        Behavior on opacity { NumberAnimation { duration: window.tBase; easing.type: Easing.OutCubic } }
     }
 
     // Soft radial bloom. Atmosphere only — never carries information.
@@ -781,6 +786,8 @@ ApplicationWindow {
         id: bloom
         property color tint: window.accent
         property real strength: 0.22
+        Behavior on tint { ColorAnimation { duration: window.tSlow; easing.type: Easing.OutCubic } }
+        Behavior on strength { NumberAnimation { duration: window.tSlow; easing.type: Easing.OutCubic } }
         antialiasing: true
         ShapePath {
             strokeWidth: -1
@@ -993,6 +1000,10 @@ ApplicationWindow {
                 width: Math.max(height, sl.visualPosition * parent.width)
                 height: parent.height
                 radius: 6
+                Behavior on width {
+                    enabled: !sl.pressed
+                    NumberAnimation { duration: 240; easing.type: Easing.OutQuint }
+                }
                 gradient: Gradient {
                     orientation: Gradient.Horizontal
                     GradientStop { position: 0.0; color: window.accent }
@@ -1011,6 +1022,10 @@ ApplicationWindow {
             border.width: 2
             border.color: window.primaryInk
             scale: sl.pressed ? 1.10 : (sl.hovered ? 1.05 : 1.0)
+            Behavior on x {
+                enabled: !sl.pressed
+                NumberAnimation { duration: 240; easing.type: Easing.OutQuint }
+            }
             Behavior on width { NumberAnimation { duration: window.tFast } }
             Behavior on scale {
                 NumberAnimation { duration: 180; easing.type: Easing.OutBack; easing.overshoot: 2.2 }
@@ -1117,6 +1132,14 @@ ApplicationWindow {
                     y: parent.height * (1 - Math.max(band.zeroPosition, p))
                     height: parent.height * Math.abs(p - band.zeroPosition)
                     radius: 5
+                    Behavior on y {
+                        enabled: !vs.pressed
+                        NumberAnimation { duration: 280; easing.type: Easing.OutQuint }
+                    }
+                    Behavior on height {
+                        enabled: !vs.pressed
+                        NumberAnimation { duration: 280; easing.type: Easing.OutQuint }
+                    }
                     gradient: Gradient {
                         GradientStop { position: 0.0; color: window.tertiary }
                         GradientStop { position: 1.0; color: window.accent }
@@ -1134,6 +1157,10 @@ ApplicationWindow {
                 border.width: 2
                 border.color: window.primaryInk
                 scale: vs.pressed ? 1.12 : (vs.hovered ? 1.05 : 1.0)
+                Behavior on y {
+                    enabled: !vs.pressed
+                    NumberAnimation { duration: 280; easing.type: Easing.OutQuint }
+                }
                 Behavior on height { NumberAnimation { duration: window.tFast } }
                 Behavior on scale {
                     NumberAnimation { duration: 180; easing.type: Easing.OutBack; easing.overshoot: 2.2 }
@@ -1165,8 +1192,8 @@ ApplicationWindow {
 
         ParallelAnimation {
             id: entrance
-            NumberAnimation { target: inner; property: "opacity"; from: 0; to: 1; duration: 220; easing.type: Easing.OutCubic }
-            NumberAnimation { target: inner; property: "y"; from: 10; to: 0; duration: 300; easing.type: Easing.OutQuint }
+            NumberAnimation { target: inner; property: "opacity"; from: 0; to: 1; duration: 200; easing.type: Easing.OutCubic }
+            NumberAnimation { target: inner; property: "y"; from: 8; to: 0; duration: 260; easing.type: Easing.OutQuint }
         }
 
         onVisibleChanged: if (visible) entrance.restart()
@@ -1258,6 +1285,8 @@ ApplicationWindow {
                     Layout.preferredWidth: 44
                     Layout.preferredHeight: 28
                     hoverEnabled: true
+                    scale: pressed ? 0.90 : (hovered ? 1.06 : 1.0)
+                    Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutQuint } }
                     onClicked: window.showMinimized()
                     background: Rectangle {
                         radius: 14
@@ -1281,6 +1310,8 @@ ApplicationWindow {
                     Layout.preferredWidth: 44
                     Layout.preferredHeight: 28
                     hoverEnabled: true
+                    scale: pressed ? 0.90 : (hovered ? 1.06 : 1.0)
+                    Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutQuint } }
                     onClicked: {
                         if (window.visibility === Window.Maximized) {
                             window.showNormal()
@@ -1333,6 +1364,8 @@ ApplicationWindow {
                     Layout.preferredWidth: 44
                     Layout.preferredHeight: 28
                     hoverEnabled: true
+                    scale: pressed ? 0.90 : (hovered ? 1.06 : 1.0)
+                    Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutQuint } }
                     onClicked: window.close()
                     background: Rectangle {
                         radius: 14
@@ -1346,6 +1379,7 @@ ApplicationWindow {
                             width: 10
                             height: 10
                             property color glyphColor: (closeCaptionBtn.hovered || closeCaptionBtn.pressed) ? "#FFFFFF" : window.txt
+                            Behavior on glyphColor { ColorAnimation { duration: window.tFast; easing.type: Easing.OutCubic } }
                             onGlyphColorChanged: requestPaint()
                             onPaint: {
                                 var ctx = getContext("2d")
@@ -1677,80 +1711,177 @@ ApplicationWindow {
                     }
                 }
 
-                // Navigation with a Material You full-pill tonal indicator
+                // Scrollable navigation with a Material You full-pill tonal indicator
                 Item {
+                    id: navScrollHost
                     Layout.fillWidth: true
-                    Layout.preferredHeight: Math.max(1, window.visibleNavItems.length) * 38 + Math.max(0, window.visibleNavItems.length - 1) * 4
+                    Layout.fillHeight: true
+                    Layout.minimumHeight: 84
 
-                    // The indicator floats; items don't each carry their own.
-                    Rectangle {
-                        width: parent.width
-                        height: 38
-                        radius: 19
-                        y: window.visibleNavRowIndex * 42
-                        color: window.secondaryContainer
-                        border.width: 1
-                        border.color: Qt.rgba(window.accent.r, window.accent.g, window.accent.b, systemTheme.darkMode ? 0.30 : 0.25)
+                    Flickable {
+                        id: navFlickable
+                        anchors.fill: parent
+                        clip: true
+                        contentWidth: width
+                        contentHeight: navContent.height
+                        boundsBehavior: Flickable.StopAtBounds
+                        interactive: contentHeight > height
+                        flickableDirection: Flickable.VerticalFlick
 
-                        Behavior on y {
-                            SpringAnimation { spring: 5.2; damping: 0.38; epsilon: 0.15 }
+                        function clampContentY() {
+                            var maxY = Math.max(0, contentHeight - height)
+                            if (contentY > maxY) contentY = maxY
+                            else if (contentY < 0) contentY = 0
+                        }
+                        onHeightChanged: clampContentY()
+                        onContentHeightChanged: clampContentY()
+
+                        ScrollBar.vertical: ScrollBar {
+                            id: navScrollBar
+                            width: 4
+                            policy: navFlickable.contentHeight > navFlickable.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
+                            background: Item {}
+                            contentItem: Rectangle {
+                                implicitWidth: 4
+                                radius: 2
+                                color: (navScrollBar.pressed || navScrollBar.hovered) ? window.accentSoft : window.lineHi
+                                opacity: navScrollBar.active ? 0.92 : 0.45
+                                Behavior on opacity { NumberAnimation { duration: window.tFast } }
+                            }
+                        }
+
+                        Item {
+                            id: navContent
+                            width: navFlickable.width - (navFlickable.contentHeight > navFlickable.height ? 8 : 0)
+                            height: Math.max(1, window.visibleNavItems.length) * 38 + Math.max(0, window.visibleNavItems.length - 1) * 4
+
+                            // The indicator floats; items don't each carry their own.
+                            Rectangle {
+                                width: parent.width
+                                height: 38
+                                radius: 19
+                                y: window.visibleNavRowIndex * 42
+                                color: window.secondaryContainer
+                                border.width: 1
+                                border.color: Qt.rgba(window.accent.r, window.accent.g, window.accent.b, systemTheme.darkMode ? 0.30 : 0.25)
+
+                                Behavior on y {
+                                    SpringAnimation { spring: 5.2; damping: 0.38; epsilon: 0.15 }
+                                }
+                            }
+
+                            Repeater {
+                                model: window.visibleNavItems
+
+                                delegate: Item {
+                                    id: navItem
+                                    required property int index
+                                    required property var modelData
+                                    readonly property bool current: window.navIndex === modelData.idx
+
+                                    width: parent.width
+                                    height: 38
+                                    y: navItem.index * 42
+                                    scale: navTap.pressed ? 0.965 : ((navHover.hovered && !navItem.current) ? 1.015 : 1.0)
+                                    Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutQuint } }
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: 19
+                                        color: (navHover.hovered && !navItem.current) ? window.surfaceHi : "transparent"
+                                        Behavior on color { ColorAnimation { duration: window.tFast } }
+                                    }
+
+                                    HoverHandler { id: navHover; cursorShape: Qt.PointingHandCursor }
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 14
+                                        anchors.rightMargin: 14
+                                        spacing: 12
+
+                                        Glyph {
+                                            path: navItem.modelData.glyph
+                                            size: 18
+                                            color: navItem.current ? window.secondaryContainerInk
+                                                 : navHover.hovered ? window.txt : window.txtDim
+                                        }
+
+                                        Text {
+                                            textFormat: Text.PlainText
+                                            Layout.fillWidth: true
+                                            text: window.tr(navItem.modelData.key)
+                                            color: navItem.current ? window.secondaryContainerInk
+                                                 : navHover.hovered ? window.txt : window.txtDim
+                                            font.pixelSize: 13
+                                            font.weight: navItem.current ? Font.DemiBold : Font.Normal
+                                            elide: Text.ElideRight
+                                            Behavior on color { ColorAnimation { duration: window.tFast } }
+                                        }
+                                    }
+
+                                    TapHandler { id: navTap; onTapped: window.navIndex = navItem.modelData.idx }
+                                }
+                            }
                         }
                     }
 
-                    Repeater {
-                        model: window.visibleNavItems
+                    NumberAnimation {
+                        id: navAutoScrollAnim
+                        target: navFlickable
+                        property: "contentY"
+                        duration: 280
+                        easing.type: Easing.OutQuint
+                    }
 
-                        delegate: Item {
-                            id: navItem
-                            required property int index
-                            required property var modelData
-                            readonly property bool current: window.navIndex === modelData.idx
-
-                            width: parent.width
-                            height: 38
-                            y: navItem.index * 42
-
-                            Rectangle {
-                                anchors.fill: parent
-                                radius: 19
-                                color: (navHover.hovered && !navItem.current) ? window.surfaceHi : "transparent"
-                                Behavior on color { ColorAnimation { duration: window.tFast } }
+                    Connections {
+                        target: window
+                        function onVisibleNavRowIndexChanged() {
+                            var maxY = Math.max(0, navFlickable.contentHeight - navFlickable.height)
+                            if (maxY <= 0) return
+                            var itemTop = window.visibleNavRowIndex * 42
+                            var itemBottom = itemTop + 38
+                            var targetY = navFlickable.contentY
+                            if (itemTop < navFlickable.contentY) {
+                                targetY = Math.max(0, itemTop)
+                            } else if (itemBottom > navFlickable.contentY + navFlickable.height) {
+                                targetY = Math.min(maxY, itemBottom - navFlickable.height)
+                            } else {
+                                return
                             }
+                            navAutoScrollAnim.to = targetY
+                            navAutoScrollAnim.restart()
+                        }
+                    }
 
-                            HoverHandler { id: navHover; cursorShape: Qt.PointingHandCursor }
+                    Rectangle {
+                        anchors.top: parent.top
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        height: 14
+                        opacity: (navFlickable.contentHeight > navFlickable.height && navFlickable.contentY > 2) ? 1.0 : 0.0
+                        visible: opacity > 0.01
+                        Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+                        gradient: Gradient {
+                            GradientStop { position: 0.0; color: window.surfaceLow }
+                            GradientStop { position: 1.0; color: "transparent" }
+                        }
+                    }
 
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 14
-                                anchors.rightMargin: 14
-                                spacing: 12
-
-                                Glyph {
-                                    path: navItem.modelData.glyph
-                                    size: 18
-                                    color: navItem.current ? window.secondaryContainerInk
-                                         : navHover.hovered ? window.txt : window.txtDim
-                                }
-
-                                Text {
-                                    textFormat: Text.PlainText
-                                    Layout.fillWidth: true
-                                    text: window.tr(navItem.modelData.key)
-                                    color: navItem.current ? window.secondaryContainerInk
-                                         : navHover.hovered ? window.txt : window.txtDim
-                                    font.pixelSize: 13
-                                    font.weight: navItem.current ? Font.DemiBold : Font.Normal
-                                    elide: Text.ElideRight
-                                    Behavior on color { ColorAnimation { duration: window.tFast } }
-                                }
-                            }
-
-                            TapHandler { onTapped: window.navIndex = navItem.modelData.idx }
+                    Rectangle {
+                        anchors.bottom: parent.bottom
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        height: 14
+                        opacity: (navFlickable.contentHeight > navFlickable.height && (navFlickable.contentY + navFlickable.height) < (navFlickable.contentHeight - 2)) ? 1.0 : 0.0
+                        visible: opacity > 0.01
+                        Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+                        gradient: Gradient {
+                            GradientStop { position: 0.0; color: "transparent" }
+                            GradientStop { position: 1.0; color: window.surfaceLow }
                         }
                     }
                 }
-
-                Item { Layout.fillHeight: true }
 
                 ColumnLayout {
                     Layout.fillWidth: true
@@ -1770,6 +1901,8 @@ ApplicationWindow {
                         border.color: nativeLdac.winUsbInstalled
                             ? Qt.rgba(window.accent.r, window.accent.g, window.accent.b, 0.55)
                             : (ldacInfoHover.hovered ? window.lineHi : window.line)
+                        scale: ldacInfoTap.pressed ? 0.975 : 1.0
+                        Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutQuint } }
                         Behavior on color { ColorAnimation { duration: window.tFast } }
                         Behavior on border.color { ColorAnimation { duration: window.tFast } }
 
@@ -1788,6 +1921,7 @@ ApplicationWindow {
                                     cursorShape: Qt.PointingHandCursor
                                 }
                                 TapHandler {
+                                    id: ldacInfoTap
                                     onTapped: ldacInfoDialog.open()
                                 }
 
@@ -1979,9 +2113,12 @@ ApplicationWindow {
             // ==================================================
             ViewPage {
                 ColumnLayout {
+                    property real pageMargin: window.height < 720 ? 22 : 36
+                    Behavior on pageMargin { NumberAnimation { duration: 280; easing.type: Easing.OutQuint } }
                     anchors.fill: parent
-                    anchors.margins: 36
-                    spacing: 22
+                    anchors.margins: pageMargin
+                    spacing: window.height < 720 ? 14 : 22
+                    Behavior on spacing { NumberAnimation { duration: 280; easing.type: Easing.OutQuint } }
 
                     // Header
                     RowLayout {
@@ -1989,6 +2126,8 @@ ApplicationWindow {
                         spacing: 10
 
                         ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 120
                             spacing: 5
                             Eyebrow {
                                 text: controller.connected ? window.tr("overview_connected_eyebrow") : window.tr("overview_offline_eyebrow")
@@ -1996,15 +2135,16 @@ ApplicationWindow {
                             }
                             Text {
                                 textFormat: Text.PlainText
+                                Layout.fillWidth: true
                                 text: window.effectiveDeviceName
                                 color: window.txt
-                                font.pixelSize: 30
+                                font.pixelSize: window.height < 720 ? 26 : 30
                                 font.weight: Font.Bold
                                 font.letterSpacing: -0.5
+                                elide: Text.ElideRight
+                                Behavior on font.pixelSize { NumberAnimation { duration: 240; easing.type: Easing.OutQuint } }
                             }
                         }
-
-                        Item { Layout.fillWidth: true }
 
                         // Compact status chips (fixed widths so dynamic text never resizes boxes)
                         Repeater {
@@ -2026,9 +2166,14 @@ ApplicationWindow {
                                 implicitWidth: statChip.modelData.w
                                 implicitHeight: 60
                                 radius: 20
-                                color: window.surfaceHi
+                                color: chipHover.hovered ? window.surfaceHighest : window.surfaceHi
                                 border.width: 1.5
                                 border.color: window.lineHi
+                                scale: chipHover.hovered ? 1.025 : 1.0
+                                HoverHandler { id: chipHover }
+                                Behavior on scale { NumberAnimation { duration: 200; easing.type: Easing.OutQuint } }
+                                Behavior on color { ColorAnimation { duration: window.tBase } }
+                                Behavior on border.color { ColorAnimation { duration: window.tBase } }
 
                                 ColumnLayout {
                                     id: chipCol
@@ -2086,29 +2231,86 @@ ApplicationWindow {
                         clip: true
 
                         readonly property var savedSonyDevice: window.effectiveSavedDevice
+                        readonly property bool compactHorizontal: width >= 580 && height < 560
+                        readonly property int heroStageSize: compactHorizontal
+                            ? Math.min(256, Math.max(196, Math.round(Math.min(height - 44, width * 0.36))))
+                            : Math.min(288, Math.max(228, Math.round(height - 296)))
 
-                        ColumnLayout {
-                            anchors.centerIn: parent
-                            width: Math.min(parent.width - 48, 560)
-                            spacing: 4
+                        Item {
+                            id: overviewHeroGrid
+                            readonly property bool horizontal: overviewHeroCard.compactHorizontal
+                            readonly property real stageSize: overviewHeroCard.heroStageSize
+                            readonly property real controlsW: horizontal
+                                ? Math.min(440, Math.max(300, width - stageSize - 80))
+                                : Math.min(width - 48, 560)
+                            readonly property real controlsH: overviewControlsCol.implicitHeight
+                            readonly property real totalRowW: stageSize + 28 + controlsW
+                            readonly property real totalColH: stageSize + 4 + controlsH
+                            anchors.fill: parent
+                            state: overviewHeroGrid.horizontal ? "horizontal" : "vertical"
+
+                            states: [
+                                State {
+                                    name: "vertical"
+                                    PropertyChanges {
+                                        target: heroStage
+                                        width: overviewHeroGrid.stageSize
+                                        height: overviewHeroGrid.stageSize
+                                        x: Math.round((overviewHeroGrid.width - overviewHeroGrid.stageSize) / 2)
+                                        y: Math.round(Math.max(12, (overviewHeroGrid.height - overviewHeroGrid.totalColH) / 2))
+                                    }
+                                    PropertyChanges {
+                                        target: overviewControlsCol
+                                        width: overviewHeroGrid.controlsW
+                                        x: Math.round((overviewHeroGrid.width - overviewHeroGrid.controlsW) / 2)
+                                        y: Math.round(Math.max(12, (overviewHeroGrid.height - overviewHeroGrid.totalColH) / 2) + overviewHeroGrid.stageSize + 4)
+                                    }
+                                },
+                                State {
+                                    name: "horizontal"
+                                    PropertyChanges {
+                                        target: heroStage
+                                        width: overviewHeroGrid.stageSize
+                                        height: overviewHeroGrid.stageSize
+                                        x: Math.round((overviewHeroGrid.width - overviewHeroGrid.totalRowW) / 2)
+                                        y: Math.round((overviewHeroGrid.height - overviewHeroGrid.stageSize) / 2)
+                                    }
+                                    PropertyChanges {
+                                        target: overviewControlsCol
+                                        width: overviewHeroGrid.controlsW
+                                        x: Math.round((overviewHeroGrid.width - overviewHeroGrid.totalRowW) / 2 + overviewHeroGrid.stageSize + 28)
+                                        y: Math.round(Math.max(12, (overviewHeroGrid.height - overviewHeroGrid.controlsH) / 2))
+                                    }
+                                }
+                            ]
+
+                            transitions: Transition {
+                                ParallelAnimation {
+                                    NumberAnimation {
+                                        targets: [heroStage, overviewControlsCol]
+                                        properties: "x,y,width,height"
+                                        duration: 280
+                                        easing.type: Easing.OutQuint
+                                    }
+                                }
+                            }
 
                             // The aura belongs to the product, not the card.
                             // Centering it here keeps the rings off the labels.
                             Item {
                                 id: heroStage
-                                Layout.alignment: Qt.AlignHCenter
-                                Layout.preferredWidth: 288
-                                Layout.preferredHeight: 288
+                                width: overviewHeroGrid.stageSize
+                                height: overviewHeroGrid.stageSize
 
                                 Bloom {
                                     anchors.centerIn: parent
                                     z: -2
-                                    width: 460; height: 460
+                                    width: Math.round(heroStage.width * 1.56)
+                                    height: width
                                     tint: controller.noiseControlMode === "cancelling" ? window.accent
                                         : controller.noiseControlMode === "ambient" ? window.ambientWarm
                                         : systemTheme.heroStageGlow
                                     strength: controller.noiseControlMode === "off" ? 0.14 : 0.24
-                                    Behavior on strength { NumberAnimation { duration: window.tSlow } }
                                 }
 
                                 // Adaptive circular contrast pedestal calculated from headphone artwork luminance & chroma.
@@ -2116,9 +2318,9 @@ ApplicationWindow {
                                     id: heroContrastStage
                                     anchors.centerIn: parent
                                     z: -1
-                                    width: 276
-                                    height: 276
-                                    radius: 138
+                                    width: Math.max(160, heroStage.width - 12)
+                                    height: width
+                                    radius: width / 2
                                     border.width: 1.5
                                     border.color: controller.noiseControlMode === "cancelling"
                                         ? Qt.rgba(window.accent.r, window.accent.g, window.accent.b, 0.80)
@@ -2145,7 +2347,7 @@ ApplicationWindow {
 
                                         anchors.centerIn: parent
                                         z: -1
-                                        width: 248 + index * 46
+                                        width: Math.round(heroStage.width * 0.86) + index * Math.round(heroStage.width * 0.14)
                                         height: width
                                         radius: width / 2
                                         color: "transparent"
@@ -2190,7 +2392,7 @@ ApplicationWindow {
 
                                 Image {
                                     anchors.fill: heroContrastStage
-                                    anchors.margins: 36
+                                    anchors.margins: Math.round(heroContrastStage.width * 0.13)
                                     fillMode: Image.PreserveAspectFit
                                     source: window.resolvedArtworkSource
                                     cache: false
@@ -2231,11 +2433,16 @@ ApplicationWindow {
                                 }
                             }
 
+                            ColumnLayout {
+                                id: overviewControlsCol
+                                width: overviewHeroGrid.controlsW
+                                spacing: overviewHeroGrid.horizontal ? 2 : 4
+
                             Text {
                                 visible: !controller.connected || controller.hasAnc || controller.hasAmbient
                                 textFormat: Text.PlainText
                                 Layout.alignment: Qt.AlignHCenter
-                                Layout.topMargin: 6
+                                Layout.topMargin: overviewHeroGrid.horizontal ? 0 : 6
                                 text: controller.noiseControlMode === "unknown" ? window.tr("unknown")
                                     : controller.noiseControlMode === "cancelling" ? window.tr("noise_cancelling")
                                     : controller.noiseControlMode === "ambient" ? window.tr("ambient_sound")
@@ -2263,7 +2470,7 @@ ApplicationWindow {
                             ColumnLayout {
                                 visible: controller.isTwsBattery
                                 Layout.alignment: Qt.AlignHCenter
-                                Layout.topMargin: 10
+                                Layout.topMargin: overviewHeroGrid.horizontal ? 6 : 10
                                 spacing: 8
 
                                 RowLayout {
@@ -2463,7 +2670,7 @@ ApplicationWindow {
                                     : (controller.noiseControlMode === "off" ? window.icons.power : window.icons.anc)
 
                                 Layout.alignment: Qt.AlignHCenter
-                                Layout.topMargin: 14
+                                Layout.topMargin: overviewHeroGrid.horizontal ? 10 : 14
                                 Layout.fillWidth: true
                                 Layout.maximumWidth: 420
                                 implicitHeight: 64
@@ -2491,6 +2698,8 @@ ApplicationWindow {
                                         border.width: 1
                                         border.color: Qt.rgba(overviewNoiseDock.modeTint.r, overviewNoiseDock.modeTint.g, overviewNoiseDock.modeTint.b,
                                                               controller.connected ? 0.65 : 0.25)
+                                        Behavior on color { ColorAnimation { duration: window.tBase; easing.type: Easing.OutCubic } }
+                                        Behavior on border.color { ColorAnimation { duration: window.tBase; easing.type: Easing.OutCubic } }
 
                                         Glyph {
                                             anchors.centerIn: parent
@@ -2525,6 +2734,7 @@ ApplicationWindow {
                                             font.pixelSize: 10
                                             font.weight: Font.DemiBold
                                             elide: Text.ElideRight
+                                            Behavior on color { ColorAnimation { duration: window.tBase; easing.type: Easing.OutCubic } }
                                         }
                                     }
 
@@ -2613,44 +2823,59 @@ ApplicationWindow {
                             }
 
                             // Inline transparency controls (level + focus on voice) when Ambient Sound is active
-                            RowLayout {
-                                visible: controller.connected && controller.hasAmbient && controller.noiseControlMode === "ambient"
+                            Item {
+                                id: ambientInlineCollapse
+                                readonly property bool expanded: controller.connected && controller.hasAmbient && controller.noiseControlMode === "ambient"
                                 Layout.alignment: Qt.AlignHCenter
                                 Layout.fillWidth: true
                                 Layout.maximumWidth: 380
-                                Layout.topMargin: 10
-                                spacing: 10
+                                Layout.preferredHeight: expanded ? ambientInlineRow.implicitHeight : 0
+                                Layout.topMargin: expanded ? (overviewHeroGrid.horizontal ? 6 : 10) : 0
+                                opacity: expanded ? 1.0 : 0.0
+                                visible: opacity > 0.01 || Layout.preferredHeight > 0.5
+                                clip: true
+                                Behavior on Layout.preferredHeight { NumberAnimation { duration: 280; easing.type: Easing.OutQuint } }
+                                Behavior on Layout.topMargin { NumberAnimation { duration: 280; easing.type: Easing.OutQuint } }
+                                Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
 
-                                NeoSlider {
-                                    id: overviewAmbientSlider
-                                    Layout.fillWidth: true
-                                    from: 1; to: 20; stepSize: 1
-                                    confirmedValue: controller.ambientLevel
-                                    onCommitted: function(v) { controller.setAmbient(Math.round(v), controller.focusOnVoice) }
-                                }
+                                RowLayout {
+                                    id: ambientInlineRow
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.top: parent.top
+                                    spacing: 10
 
-                                Text {
-                                    textFormat: Text.PlainText
-                                    text: Math.round(overviewAmbientSlider.value)
-                                    color: window.ambientWarm
-                                    font.pixelSize: 12
-                                    font.weight: Font.DemiBold
-                                    Layout.minimumWidth: 20
-                                    horizontalAlignment: Text.AlignHCenter
-                                }
+                                    NeoSlider {
+                                        id: overviewAmbientSlider
+                                        Layout.fillWidth: true
+                                        from: 1; to: 20; stepSize: 1
+                                        confirmedValue: controller.ambientLevel
+                                        onCommitted: function(v) { controller.setAmbient(Math.round(v), controller.focusOnVoice) }
+                                    }
 
-                                Text {
-                                    visible: controller.hasFocusOnVoice
-                                    textFormat: Text.PlainText
-                                    text: window.tr("focus_on_voice")
-                                    color: window.txtDim
-                                    font.pixelSize: 11
-                                }
+                                    Text {
+                                        textFormat: Text.PlainText
+                                        text: Math.round(overviewAmbientSlider.value)
+                                        color: window.ambientWarm
+                                        font.pixelSize: 12
+                                        font.weight: Font.DemiBold
+                                        Layout.minimumWidth: 20
+                                        horizontalAlignment: Text.AlignHCenter
+                                    }
 
-                                NeoSwitch {
-                                    visible: controller.hasFocusOnVoice
-                                    confirmedChecked: controller.focusOnVoice
-                                    onToggled: controller.setAmbient(controller.ambientLevel, checked)
+                                    Text {
+                                        visible: controller.hasFocusOnVoice
+                                        textFormat: Text.PlainText
+                                        text: window.tr("focus_on_voice")
+                                        color: window.txtDim
+                                        font.pixelSize: 11
+                                    }
+
+                                    NeoSwitch {
+                                        visible: controller.hasFocusOnVoice
+                                        confirmedChecked: controller.focusOnVoice
+                                        onToggled: controller.setAmbient(controller.ambientLevel, checked)
+                                    }
                                 }
                             }
 
@@ -2658,7 +2883,7 @@ ApplicationWindow {
                             RowLayout {
                                 visible: controller.connected && controller.hasUltMode
                                 Layout.alignment: Qt.AlignHCenter
-                                Layout.topMargin: 12
+                                Layout.topMargin: overviewHeroGrid.horizontal ? 8 : 12
                                 spacing: 12
 
                                 UltBadge {
@@ -2697,7 +2922,7 @@ ApplicationWindow {
                             RowLayout {
                                 visible: controller.connected && controller.hasExtraBass && !controller.hasUltMode
                                 Layout.alignment: Qt.AlignHCenter
-                                Layout.topMargin: 12
+                                Layout.topMargin: overviewHeroGrid.horizontal ? 8 : 12
                                 spacing: 10
 
                                 // Circular EB badge matching ULT badge aesthetics
@@ -2799,7 +3024,7 @@ ApplicationWindow {
                             PillButton {
                                 visible: !controller.connected || controller.hasEqualizer || controller.hasUltMode || controller.hasExtraBass
                                 Layout.alignment: Qt.AlignHCenter
-                                Layout.topMargin: 10
+                                Layout.topMargin: overviewHeroGrid.horizontal ? 8 : 10
                                 fixedWidth: 210
                                 compact: true
                                 text: (controller.connected && !controller.hasEqualizer && controller.hasExtraBass)
@@ -2816,7 +3041,7 @@ ApplicationWindow {
                             RowLayout {
                                 visible: !controller.connected
                                 Layout.alignment: Qt.AlignHCenter
-                                Layout.topMargin: 8
+                                Layout.topMargin: overviewHeroGrid.horizontal ? 6 : 8
                                 spacing: 10
 
                                 PillButton {
@@ -2929,6 +3154,7 @@ ApplicationWindow {
                                 font.pixelSize: 11
                                 wrapMode: Text.WordWrap
                                 horizontalAlignment: Text.AlignHCenter
+                            }
                             }
                         }
                     }
@@ -3758,6 +3984,7 @@ ApplicationWindow {
                                         border.width: 1
                                         border.color: powerCombo.hovered ? window.lineHi : window.line
                                         Behavior on color { ColorAnimation { duration: window.tFast } }
+                                        Behavior on border.color { ColorAnimation { duration: window.tFast } }
                                     }
 
                                     contentItem: Text {
@@ -3779,6 +4006,72 @@ ApplicationWindow {
                                         path: window.icons.chevron
                                         rotation: powerCombo.popup.visible ? 180 : 0
                                         Behavior on rotation { NumberAnimation { duration: window.tBase } }
+                                    }
+
+                                    popup: Popup {
+                                        y: powerCombo.height + 4
+                                        width: powerCombo.width
+                                        implicitHeight: Math.min(contentItem.implicitHeight + 12, 260)
+                                        padding: 6
+                                        transformOrigin: Item.Top
+                                        enter: Transition {
+                                            ParallelAnimation {
+                                                NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 180; easing.type: Easing.OutCubic }
+                                                NumberAnimation { property: "scale"; from: 0.96; to: 1.0; duration: 240; easing.type: Easing.OutQuint }
+                                                NumberAnimation { property: "y"; from: powerCombo.height - 2; to: powerCombo.height + 4; duration: 240; easing.type: Easing.OutQuint }
+                                            }
+                                        }
+                                        exit: Transition {
+                                            ParallelAnimation {
+                                                NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 130; easing.type: Easing.OutCubic }
+                                                NumberAnimation { property: "scale"; from: 1.0; to: 0.97; duration: 130; easing.type: Easing.OutCubic }
+                                            }
+                                        }
+                                        background: Rectangle {
+                                            radius: 12
+                                            color: window.surface
+                                            border.width: 1
+                                            border.color: window.lineHi
+                                        }
+                                        contentItem: ListView {
+                                            clip: true
+                                            implicitHeight: contentHeight
+                                            model: powerCombo.popup.visible ? powerCombo.delegateModel : null
+                                            currentIndex: powerCombo.highlightedIndex
+                                            ScrollIndicator.vertical: ScrollIndicator {}
+                                        }
+                                    }
+
+                                    delegate: ItemDelegate {
+                                        id: powerDel
+                                        width: powerCombo.width - 12
+                                        implicitHeight: 36
+                                        highlighted: powerCombo.highlightedIndex === index
+                                        hoverEnabled: true
+                                        background: Rectangle {
+                                            radius: 8
+                                            color: (powerDel.highlighted || powerDel.hovered) ? window.surfaceHi : "transparent"
+                                            Behavior on color { ColorAnimation { duration: window.tFast } }
+                                        }
+                                        contentItem: RowLayout {
+                                            spacing: 8
+                                            Text {
+                                                textFormat: Text.PlainText
+                                                Layout.fillWidth: true
+                                                text: modelData
+                                                color: (index === powerCombo.currentIndex) ? window.accentSoft : window.txt
+                                                font.pixelSize: 12
+                                                font.weight: (index === powerCombo.currentIndex) ? Font.DemiBold : Font.Normal
+                                                verticalAlignment: Text.AlignVCenter
+                                            }
+                                            Rectangle {
+                                                visible: index === powerCombo.currentIndex
+                                                width: 6
+                                                height: 6
+                                                radius: 3
+                                                color: window.accentSoft
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -4660,6 +4953,16 @@ ApplicationWindow {
                                         model: nativeLdac.audioOutputDevices
                                         textRole: "name"
                                         valueRole: "id"
+                                        function deviceLabel(item) {
+                                            if (!item) return ""
+                                            if (item.isDefaultAuto) {
+                                                var base = window.tr("native_ldac_audio_default")
+                                                return (item.defaultDeviceName && item.defaultDeviceName.length > 0)
+                                                    ? (base + " (" + item.defaultDeviceName + ")")
+                                                    : base
+                                            }
+                                            return item.name || ""
+                                        }
                                         currentIndex: {
                                             var devs = nativeLdac.audioOutputDevices
                                             for (var i = 0; i < devs.length; ++i) {
@@ -4669,7 +4972,7 @@ ApplicationWindow {
                                         }
                                         onActivated: {
                                             var item = model[index]
-                                            if (item && item.id) {
+                                            if (item && item.id !== undefined) {
                                                 nativeLdac.setSelectedAudioDeviceId(item.id)
                                             }
                                         }
@@ -4678,12 +4981,14 @@ ApplicationWindow {
                                             color: audioOutCombo.hovered ? window.surfaceHi : window.surfaceSunk
                                             border.width: 1
                                             border.color: audioOutCombo.hovered ? window.lineHi : window.line
+                                            Behavior on color { ColorAnimation { duration: window.tFast } }
+                                            Behavior on border.color { ColorAnimation { duration: window.tFast } }
                                         }
                                         contentItem: Text {
                                             textFormat: Text.PlainText
                                             leftPadding: 12
                                             rightPadding: 26
-                                            text: audioOutCombo.displayText
+                                            text: audioOutCombo.deviceLabel(audioOutCombo.model[audioOutCombo.currentIndex])
                                             color: window.txt
                                             font.pixelSize: 12
                                             verticalAlignment: Text.AlignVCenter
@@ -4695,6 +5000,73 @@ ApplicationWindow {
                                             size: 13
                                             color: window.txtFaint
                                             path: window.icons.chevron
+                                            rotation: audioOutCombo.popup.visible ? 180 : 0
+                                            Behavior on rotation { NumberAnimation { duration: window.tBase } }
+                                        }
+                                        popup: Popup {
+                                            y: audioOutCombo.height + 4
+                                            width: audioOutCombo.width
+                                            implicitHeight: Math.min(contentItem.implicitHeight + 12, 260)
+                                            padding: 6
+                                            transformOrigin: Item.Top
+                                            enter: Transition {
+                                                ParallelAnimation {
+                                                    NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 180; easing.type: Easing.OutCubic }
+                                                    NumberAnimation { property: "scale"; from: 0.96; to: 1.0; duration: 240; easing.type: Easing.OutQuint }
+                                                    NumberAnimation { property: "y"; from: audioOutCombo.height - 2; to: audioOutCombo.height + 4; duration: 240; easing.type: Easing.OutQuint }
+                                                }
+                                            }
+                                            exit: Transition {
+                                                ParallelAnimation {
+                                                    NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 130; easing.type: Easing.OutCubic }
+                                                    NumberAnimation { property: "scale"; from: 1.0; to: 0.97; duration: 130; easing.type: Easing.OutCubic }
+                                                }
+                                            }
+                                            background: Rectangle {
+                                                radius: 12
+                                                color: window.surface
+                                                border.width: 1
+                                                border.color: window.lineHi
+                                            }
+                                            contentItem: ListView {
+                                                clip: true
+                                                implicitHeight: contentHeight
+                                                model: audioOutCombo.popup.visible ? audioOutCombo.delegateModel : null
+                                                currentIndex: audioOutCombo.highlightedIndex
+                                                ScrollIndicator.vertical: ScrollIndicator {}
+                                            }
+                                        }
+                                        delegate: ItemDelegate {
+                                            id: audioOutDel
+                                            width: audioOutCombo.width - 12
+                                            implicitHeight: 36
+                                            highlighted: audioOutCombo.highlightedIndex === index
+                                            hoverEnabled: true
+                                            background: Rectangle {
+                                                radius: 8
+                                                color: (audioOutDel.highlighted || audioOutDel.hovered) ? window.surfaceHi : "transparent"
+                                                Behavior on color { ColorAnimation { duration: window.tFast } }
+                                            }
+                                            contentItem: RowLayout {
+                                                spacing: 8
+                                                Text {
+                                                    textFormat: Text.PlainText
+                                                    Layout.fillWidth: true
+                                                    text: audioOutCombo.deviceLabel(modelData)
+                                                    color: (modelData.id === nativeLdac.selectedAudioDeviceId) ? window.accentSoft : window.txt
+                                                    font.pixelSize: 12
+                                                    font.weight: (modelData.id === nativeLdac.selectedAudioDeviceId) ? Font.DemiBold : Font.Normal
+                                                    verticalAlignment: Text.AlignVCenter
+                                                    elide: Text.ElideRight
+                                                }
+                                                Rectangle {
+                                                    visible: modelData.id === nativeLdac.selectedAudioDeviceId
+                                                    width: 6
+                                                    height: 6
+                                                    radius: 3
+                                                    color: window.accentSoft
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -6014,6 +6386,20 @@ ApplicationWindow {
                                         width: langCombo.width
                                         implicitHeight: Math.min(contentItem.implicitHeight + 12, 260)
                                         padding: 6
+                                        transformOrigin: Item.Top
+                                        enter: Transition {
+                                            ParallelAnimation {
+                                                NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 180; easing.type: Easing.OutCubic }
+                                                NumberAnimation { property: "scale"; from: 0.96; to: 1.0; duration: 240; easing.type: Easing.OutQuint }
+                                                NumberAnimation { property: "y"; from: langCombo.height - 2; to: langCombo.height + 4; duration: 240; easing.type: Easing.OutQuint }
+                                            }
+                                        }
+                                        exit: Transition {
+                                            ParallelAnimation {
+                                                NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 130; easing.type: Easing.OutCubic }
+                                                NumberAnimation { property: "scale"; from: 1.0; to: 0.97; duration: 130; easing.type: Easing.OutCubic }
+                                            }
+                                        }
                                         background: Rectangle {
                                             radius: 12
                                             color: window.surface
@@ -6118,6 +6504,64 @@ ApplicationWindow {
                                 NeoSwitch {
                                     confirmedChecked: sonyScanner.autoScanEnabled
                                     onToggled: sonyScanner.setAutoScanEnabled(checked)
+                                }
+                            }
+
+                            // Row 4: Diagnostic Log Export (.txt)
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 16
+
+                                Rectangle {
+                                    Layout.preferredWidth: 38
+                                    Layout.preferredHeight: 38
+                                    radius: 11
+                                    color: Qt.rgba(window.accent.r, window.accent.g, window.accent.b, 0.14)
+                                    border.width: 1
+                                    border.color: Qt.rgba(window.accent.r, window.accent.g, window.accent.b, 0.35)
+
+                                    Glyph {
+                                        anchors.centerIn: parent
+                                        path: window.icons.logFile
+                                        size: 18
+                                        color: window.accentSoft
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 3
+                                    Text {
+                                        textFormat: Text.PlainText
+                                        text: window.tr("logs_title")
+                                        color: window.txt
+                                        font.pixelSize: 14
+                                        font.weight: Font.DemiBold
+                                    }
+                                    Text {
+                                        textFormat: Text.PlainText
+                                        Layout.fillWidth: true
+                                        text: window.tr("logs_desc")
+                                        color: window.txtDim
+                                        font.pixelSize: 12
+                                        wrapMode: Text.WordWrap
+                                    }
+                                    Text {
+                                        visible: diagnosticLogs.lastExportStatus.length > 0
+                                        textFormat: Text.PlainText
+                                        Layout.fillWidth: true
+                                        text: diagnosticLogs.lastExportStatus
+                                        color: diagnosticLogs.lastExportError ? window.danger : window.success
+                                        font.pixelSize: 11
+                                        elide: Text.ElideRight
+                                    }
+                                }
+
+                                PillButton {
+                                    compact: true
+                                    glyphPath: window.icons.logFile
+                                    text: window.tr("logs_export_btn")
+                                    onClicked: diagnosticLogs.exportLogs()
                                 }
                             }
                         }

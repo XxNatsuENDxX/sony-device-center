@@ -94,10 +94,10 @@ void DeviceCenterController::_applySnapshot(const QByteArray& data) {
         return av == "valid" || av == "stale";
     };
     const auto battery = s.value("battery").toObject();
-    _batteryLevel = _connected && valid("battery") ? battery.value("main").toInt(-1) : -1;
-    _batteryLeft = _connected && valid("battery") ? battery.value("left").toInt(-1) : -1;
-    _batteryRight = _connected && valid("battery") ? battery.value("right").toInt(-1) : -1;
-    const int rawCase = _connected && valid("battery") ? battery.value("case").toInt(-1) : -1;
+    _batteryLevel = _connected && hasReading("battery") ? battery.value("main").toInt(-1) : -1;
+    _batteryLeft = _connected && hasReading("battery") ? battery.value("left").toInt(-1) : -1;
+    _batteryRight = _connected && hasReading("battery") ? battery.value("right").toInt(-1) : -1;
+    const int rawCase = _connected && hasReading("battery") ? battery.value("case").toInt(-1) : -1;
     _batteryCase = (rawCase >= 0 && rawCase <= 100) ? rawCase : -1;
     if (_connected) {
         const QString devKey = _normalizedCaseBatteryKey();

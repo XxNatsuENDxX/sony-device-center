@@ -1031,4 +1031,44 @@ TEST_CASE("WindowsVolumeMonitor starts and stops cleanly and scalar conversion m
     // Calling stop twice is safe and idempotent.
     monitor.stop();
 }
+
+TEST_CASE("WasapiLoopbackCapture tracks default endpoint and increments formatGeneration", "[ldac][wasapi]") {
+    AudioRingBuffer flushRing(64u);
+    const float sampleIn[4] = {0.25f, -0.25f, 0.5f, -0.5f};
+    REQUIRE(flushRing.push(sampleIn, 2u) == 2u);
+    REQUIRE(flushRing.availableFrames() == 2u);
+    flushRing.discardAvailable();
+    CHECK(flushRing.availableFrames() == 0u);
+    REQUIRE(flushRing.push(sampleIn, 2u) == 2u);
+    float sampleOut[4] = {};
+    REQUIRE(flushRing.pop(sampleOut, 2u, false) == 2u);
+    CHECK(sampleOut[0] == Catch::Approx(0.25f));
+    CHECK(sampleOut[3] == Catch::Approx(-0.5f));
+
+    WasapiLoopbackCapture capture;
+    CHECK_FALSE(capture.isRunning());
+    CHECK(capture.formatGeneration() == 0u);
+
+    const auto devices = WasapiLoopbackCapture::enumerateOutputDevices();
+    if (!devices.empty()) {
+        AudioRingBuffer ring(8192u);
+        std::string err;
+        REQUIRE(capture.start({}, ring, &err));
+        CHECK(capture.isRunning());
+        CHECK(capture.formatGeneration() >= 1u);
+        CHECK(capture.sampleRateHz() >= 8000u);
+        CHECK(capture.sourceChannels() >= 1u);
+        capture.stop();
+        CHECK_FALSE(capture.isRunning());
+    }
+    capture.stop();
+}
+
+TEST_CASE("WasapiOutputDeviceMonitor starts and stops idempotently", "[ldac][wasapi]") {
+    WasapiOutputDeviceMonitor monitor;
+    (void)monitor.start([]() {});
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    monitor.stop();
+    monitor.stop();
+}
 #endif

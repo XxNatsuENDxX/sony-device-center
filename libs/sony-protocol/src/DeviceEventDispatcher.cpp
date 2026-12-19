@@ -157,7 +157,7 @@ void DeviceEventDispatcher::dispatch(const DeviceStateChanged& evt) {
     }
 }
 
-bool DeviceEventDispatcher::parseNotification(const SonyFrame& frame, DeviceState& inOutState, bool notify) {
+bool DeviceEventDispatcher::parseNotification(const SonyFrame& frame, DeviceState& inOutState, bool notify, bool isProtocolV1) {
     if (frame.type == DataType::DataMdrNo2) {
         const auto& payload = frame.payload;
         if (payload.size() >= 3 && (payload[0] == 0xF3 || payload[0] == 0xF5) && payload[1] == 0x00) {
@@ -174,15 +174,70 @@ bool DeviceEventDispatcher::parseNotification(const SonyFrame& frame, DeviceStat
         }
         return false;
     }
-    return parseNotificationPayload(frame.payload, inOutState, notify);
+    return parseNotificationPayload(frame.payload, inOutState, notify, isProtocolV1);
 }
 
-bool DeviceEventDispatcher::parseNotificationPayload(const std::vector<uint8_t>& payload, DeviceState& inOutState, bool notify) {
+bool DeviceEventDispatcher::parseNotificationPayload(const std::vector<uint8_t>& payload, DeviceState& inOutState, bool notify, bool isProtocolV1) {
     if (payload.empty()) {
         return false;
     }
 
     uint8_t opcode = payload[0];
+
+    // Protocol V1 battery reply / notification: 0x11 or 0x13.
+    // Must run before V2's 0x13 codec/DSEE handling so V1 frames never mis-route.
+    if (isProtocolV1 && (opcode == 0x11 || opcode == 0x13)) {
+        if (payload.size() >= 4 && payload[1] == 0x00) {
+            const int level = static_cast<int>(payload[2]);
+            if (level <= 100) {
+                inOutState.battery.main = level;
+                inOutState.battery.charging = (payload[3] == 1);
+                if (notify) dispatch(BatteryChanged{inOutState.battery});
+                if (notify) dispatch(DeviceStateChanged{std::make_shared<const DeviceState>(inOutState)});
+                return true;
+            }
+            return false;
+        }
+        if (payload.size() >= 6 && payload[1] == 0x01) {
+            const int left = static_cast<int>(payload[2]);
+            const int right = static_cast<int>(payload[4]);
+            const bool charging = (payload[3] == 1 || payload[5] == 1);
+            bool hasReading = false;
+            if (right == 0 && left > 0 && left <= 100) {
+                // Over-ear models (e.g. WH-1000XM4) echo their single cell into the left slot.
+                inOutState.battery.main = left;
+                hasReading = true;
+            } else {
+                inOutState.battery.left = (left <= 100) ? std::optional<int>(left) : std::nullopt;
+                inOutState.battery.right = (right <= 100) ? std::optional<int>(right) : std::nullopt;
+                if (inOutState.battery.left && inOutState.battery.right) {
+                    inOutState.battery.main = std::min(*inOutState.battery.left, *inOutState.battery.right);
+                    hasReading = true;
+                } else if (inOutState.battery.left) {
+                    inOutState.battery.main = *inOutState.battery.left;
+                    hasReading = true;
+                } else if (inOutState.battery.right) {
+                    inOutState.battery.main = *inOutState.battery.right;
+                    hasReading = true;
+                }
+            }
+            if (hasReading) {
+                inOutState.battery.charging = charging;
+                if (notify) dispatch(BatteryChanged{inOutState.battery});
+                if (notify) dispatch(DeviceStateChanged{std::make_shared<const DeviceState>(inOutState)});
+                return true;
+            }
+            return false;
+        }
+        if (payload.size() >= 4 && payload[1] == 0x02) {
+            const int level = static_cast<int>(payload[2]);
+            inOutState.battery.caseBattery = (level <= 100) ? std::optional<int>(level) : std::nullopt;
+            if (notify) dispatch(BatteryChanged{inOutState.battery});
+            if (notify) dispatch(DeviceStateChanged{std::make_shared<const DeviceState>(inOutState)});
+            return true;
+        }
+        return false;
+    }
 
     // Battery notification: 0x25 or 0x23
     if (opcode == 0x25 || opcode == 0x23) {

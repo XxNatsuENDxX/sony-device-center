@@ -38,6 +38,12 @@ public:
         _writeIndex.store(0u, std::memory_order_release);
     }
 
+    /// Consumer-side flush: advances read index to current write index (SPSC-safe).
+    void discardAvailable() noexcept {
+        const size_t w = _writeIndex.load(std::memory_order_acquire);
+        _readIndex.store(w, std::memory_order_release);
+    }
+
     /// Producer-side write. Drops newest excess frames and increments overrun count if full.
     size_t push(const float* interleavedStereo, size_t frameCount) noexcept {
         if (!interleavedStereo || frameCount == 0u) {

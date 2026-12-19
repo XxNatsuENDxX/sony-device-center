@@ -1285,6 +1285,41 @@ void NativeLdacEngine::setPreferredCodec(PreferredA2dpCodec codec) {
     });
 }
 
+void NativeLdacEngine::setAudioDeviceId(const std::string& audioDeviceId) {
+    if (!_runLoopReady.load(std::memory_order_acquire)) {
+        _audioDeviceId = audioDeviceId;
+        return;
+    }
+    _postTask([this, audioDeviceId]() {
+        if (_audioDeviceId == audioDeviceId) {
+            return;
+        }
+        _audioDeviceId = audioDeviceId;
+        if (!_audioCapture.isRunning() || !_a2dpStreaming) {
+            return;
+        }
+        _audioCapture.stop();
+        _ringBuffer.clear();
+        _ringBuffer.resetStats();
+        std::string wasapiErr;
+        if (!_audioCapture.start(_audioDeviceId, _ringBuffer, &wasapiErr)) {
+            logBtDiag("hot_switch_audio_capture_failed err=" + wasapiErr);
+            return;
+        }
+        uint32_t outRate = (_negotiatedConfig.sampleRateHz != 0u) ? _negotiatedConfig.sampleRateHz : 96000u;
+        if (_activeCodec == ActiveA2dpCodec::Aac) {
+            outRate = (_aacNegotiatedConfig.sampleRateHz != 0u) ? _aacNegotiatedConfig.sampleRateHz : 48000u;
+        } else if (_activeCodec == ActiveA2dpCodec::Sbc) {
+            outRate = (_sbcSampleRateHz != 0u) ? _sbcSampleRateHz : 48000u;
+        }
+        _captureSampleRateHz = _audioCapture.sampleRateHz();
+        _captureFormatGeneration = _audioCapture.formatGeneration();
+        _resampler.configure(_captureSampleRateHz, outRate);
+        _resampledAccumulator.clear();
+        logBtDiag("hot_switch_audio_capture_ok sr=" + std::to_string(_captureSampleRateHz));
+    });
+}
+
 void NativeLdacEngine::_renegotiateA2dpForPreferredCodec() {
     std::string targetMac = _pendingConnectMac;
     if (targetMac.empty()) {
@@ -2772,7 +2807,9 @@ void NativeLdacEngine::_onA2dpPacket(uint8_t packetType, uint16_t /*channel*/, u
                 return;
             }
 
-            _resampler.configure(_audioCapture.sampleRateHz(), targetOutRate);
+            _captureSampleRateHz = _audioCapture.sampleRateHz();
+            _captureFormatGeneration = _audioCapture.formatGeneration();
+            _resampler.configure(_captureSampleRateHz, targetOutRate);
             _resampledAccumulator.clear();
             _rtpTxQueue.clear();
             _canSendNowPending = false;
@@ -3153,6 +3190,16 @@ void NativeLdacEngine::_pumpAudioIntoRtpQueue() {
         outRate = (_aacNegotiatedConfig.sampleRateHz != 0u) ? _aacNegotiatedConfig.sampleRateHz : 48000u;
     } else if (_activeCodec == ActiveA2dpCodec::Sbc) {
         outRate = (_sbcSampleRateHz != 0u) ? _sbcSampleRateHz : 48000u;
+    }
+
+    const uint32_t capGen = _audioCapture.formatGeneration();
+    const uint32_t capRate = _audioCapture.sampleRateHz();
+    if (capRate != 0u && (capGen != _captureFormatGeneration || capRate != _captureSampleRateHz)) {
+        _captureFormatGeneration = capGen;
+        _captureSampleRateHz = capRate;
+        _ringBuffer.discardAvailable();
+        _resampler.configure(capRate, outRate);
+        _resampledAccumulator.clear();
     }
 
     // Drain all available captured WASAPI frames before checking pacing/prebuffer thresholds.

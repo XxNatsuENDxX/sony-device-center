@@ -111,6 +111,34 @@ std::string Logger::describePayload(std::span<const uint8_t> payload) {
 
     uint8_t opcode = payload[0];
     switch (opcode) {
+        case 0x04:
+            return "DEVICE_INFO_GET";
+        case 0x05:
+            return "DEVICE_INFO_RET";
+        case 0x10:
+            return "V1_BATTERY_GET";
+        case 0x11: {
+            if (payload.size() >= 4 && payload[1] == 0x00) {
+                return "V1_BATTERY_RET level=" + std::to_string(payload[2]) + " chg=" + std::to_string(payload[3]);
+            }
+            if (payload.size() >= 6 && payload[1] == 0x01) {
+                return "V1_BATTERY_RET L=" + std::to_string(payload[2]) + " R=" + std::to_string(payload[4]);
+            }
+            if (payload.size() >= 4 && payload[1] == 0x02) {
+                return "V1_BATTERY_RET Case=" + std::to_string(payload[2]);
+            }
+            return "V1_BATTERY_RET";
+        }
+        case 0x13: {
+            if (payload.size() >= 4 && payload[1] == 0x00) {
+                return "V1_BATTERY_NTFY level=" + std::to_string(payload[2]);
+            }
+            return "COMMON_STATUS_OR_V1_BATTERY";
+        }
+        case 0x18:
+            return "V1_CODEC_GET";
+        case 0x19:
+            return "V1_CODEC_RET";
         case 0x22:
             return "BATTERY_GET";
         case 0x23: {

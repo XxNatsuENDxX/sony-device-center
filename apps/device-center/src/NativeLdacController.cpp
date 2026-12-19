@@ -134,12 +134,30 @@ QVariantList convertBluetoothUsbAdapters(const std::vector<sony::ldac::Bluetooth
 
 QVariantList convertAudioDevices(const std::vector<sony::ldac::AudioOutputDeviceInfo>& list) {
     QVariantList out;
-    out.reserve(static_cast<qsizetype>(list.size()));
+    out.reserve(static_cast<qsizetype>(list.size() + 1u));
+    QString defaultDeviceName;
+    for (const auto& dev : list) {
+        if (dev.isDefault) {
+            defaultDeviceName = QString::fromStdString(dev.name);
+            break;
+        }
+    }
+
+    QVariantMap autoRow;
+    autoRow.insert(QStringLiteral("id"), QString());
+    autoRow.insert(QStringLiteral("name"), QStringLiteral("Windows Default (Auto)"));
+    autoRow.insert(QStringLiteral("defaultDeviceName"), defaultDeviceName);
+    autoRow.insert(QStringLiteral("isDefault"), false);
+    autoRow.insert(QStringLiteral("isDefaultAuto"), true);
+    out.append(autoRow);
+
     for (const auto& dev : list) {
         QVariantMap row;
         row.insert(QStringLiteral("id"), QString::fromStdString(dev.id));
         row.insert(QStringLiteral("name"), QString::fromStdString(dev.name));
+        row.insert(QStringLiteral("defaultDeviceName"), QString());
         row.insert(QStringLiteral("isDefault"), dev.isDefault);
+        row.insert(QStringLiteral("isDefaultAuto"), false);
         out.append(row);
     }
     return out;
@@ -153,6 +171,7 @@ NativeLdacController::NativeLdacController(QString settingsFile, QObject* parent
 #ifdef SONY_HAS_NATIVE_LDAC_ENGINE
     _engine = std::make_unique<sony::ldac::NativeLdacEngine>();
     _engine->setPreferredCodec(parsePreferredCodec(_preferredCodec));
+    _engine->setAudioDeviceId(_selectedAudioDeviceId.toStdString());
     if (_useIntegratedEngine) {
         sony::transport::registerNativeRfcommProvider(_engine.get());
     }
@@ -180,6 +199,28 @@ NativeLdacController::NativeLdacController(QString settingsFile, QObject* parent
         }
     });
 
+    _audioRefreshDebounce = new QTimer(this);
+    _audioRefreshDebounce->setSingleShot(true);
+    _audioRefreshDebounce->setInterval(150);
+    connect(_audioRefreshDebounce, &QTimer::timeout, this, [this]() {
+        _refreshAudioOutputDevicesAsync();
+    });
+
+    _audioEndpointMonitor = std::make_unique<sony::ldac::WasapiOutputDeviceMonitor>();
+    _audioEndpointMonitor->start([self]() {
+        if (!self || self->_destroying.load(std::memory_order_acquire)) {
+            return;
+        }
+        QMetaObject::invokeMethod(
+            self,
+            [self]() {
+                if (self && !self->_destroying.load(std::memory_order_acquire) && self->_audioRefreshDebounce) {
+                    self->_audioRefreshDebounce->start();
+                }
+            },
+            Qt::QueuedConnection);
+    });
+
     _applyWinUsbPackageInfo(
         sony::ldac::inspectWinUsbDriverPackage(QCoreApplication::applicationDirPath().toStdString()));
     _applySnapshot(_engine->statusSnapshot());
@@ -191,6 +232,15 @@ NativeLdacController::NativeLdacController(QString settingsFile, QObject* parent
 NativeLdacController::~NativeLdacController() {
 #ifdef SONY_HAS_NATIVE_LDAC_ENGINE
     _destroying.store(true, std::memory_order_release);
+    if (_audioEndpointMonitor) {
+        _audioEndpointMonitor->stop();
+    }
+    if (_audioRefreshDebounce) {
+        _audioRefreshDebounce->stop();
+    }
+    if (_audioRefreshThread.joinable()) {
+        _audioRefreshThread.join();
+    }
     if (_probeThread.joinable()) {
         _probeThread.join();
     }
@@ -353,17 +403,6 @@ void NativeLdacController::refreshAdaptersAndAudioAsync(bool autoStartAfter) {
                 self->_probeInFlight.store(false, std::memory_order_release);
                 self->_applyWinUsbPackageInfo(pkg);
                 self->_audioOutputDevices = convertAudioDevices(audio);
-                if (self->_selectedAudioDeviceId.isEmpty() && !audio.empty()) {
-                    for (const auto& d : audio) {
-                        if (d.isDefault) {
-                            self->_selectedAudioDeviceId = QString::fromStdString(d.id);
-                            break;
-                        }
-                    }
-                    if (self->_selectedAudioDeviceId.isEmpty()) {
-                        self->_selectedAudioDeviceId = QString::fromStdString(audio.front().id);
-                    }
-                }
 
                 const bool shouldAutoStart = self->_pendingAutoStartAfterProbe.exchange(false, std::memory_order_acq_rel);
                 self->syncWinUsbAdaptersState(
@@ -377,6 +416,45 @@ void NativeLdacController::refreshAdaptersAndAudioAsync(bool autoStartAfter) {
     Q_UNUSED(autoStartAfter);
 #endif
 }
+
+#ifdef SONY_HAS_NATIVE_LDAC_ENGINE
+void NativeLdacController::_refreshAudioOutputDevicesAsync() {
+    if (_destroying.load(std::memory_order_acquire)) {
+        return;
+    }
+    if (_audioRefreshInFlight.exchange(true, std::memory_order_acq_rel)) {
+        return;
+    }
+    if (_audioRefreshThread.joinable()) {
+        _audioRefreshThread.join();
+    }
+
+    QPointer<NativeLdacController> self(this);
+    _audioRefreshThread = std::thread([self]() {
+        auto audio = sony::ldac::WasapiLoopbackCapture::enumerateOutputDevices();
+        if (!self || self->_destroying.load(std::memory_order_acquire)) {
+            if (self) {
+                self->_audioRefreshInFlight.store(false, std::memory_order_release);
+            }
+            return;
+        }
+        QMetaObject::invokeMethod(
+            self,
+            [self, audio = std::move(audio)]() {
+                if (!self || self->_destroying.load(std::memory_order_acquire)) {
+                    return;
+                }
+                self->_audioRefreshInFlight.store(false, std::memory_order_release);
+                const QVariantList updated = convertAudioDevices(audio);
+                if (self->_audioOutputDevices != updated) {
+                    self->_audioOutputDevices = updated;
+                    emit self->stateChanged();
+                }
+            },
+            Qt::QueuedConnection);
+    });
+}
+#endif
 
 void NativeLdacController::installWinUsbDriver(const QString& instanceId) {
     _runDriverOperation(true, instanceId);
@@ -779,10 +857,17 @@ void NativeLdacController::setPreferredSampleRate(int sampleRateHz) {
 }
 
 void NativeLdacController::setSelectedAudioDeviceId(const QString& deviceId) {
-    if (_selectedAudioDeviceId == deviceId) {
+    const QString trimmed = deviceId.trimmed();
+    if (_selectedAudioDeviceId == trimmed) {
         return;
     }
-    _selectedAudioDeviceId = deviceId;
+    _selectedAudioDeviceId = trimmed;
+    _saveSettings();
+#ifdef SONY_HAS_NATIVE_LDAC_ENGINE
+    if (_engine) {
+        _engine->setAudioDeviceId(_selectedAudioDeviceId.toStdString());
+    }
+#endif
     emit stateChanged();
 }
 
@@ -853,12 +938,14 @@ void NativeLdacController::_loadSettings() {
     } else {
         _preferredCodec = QStringLiteral("auto");
     }
+    _selectedAudioDeviceId = s->value(QStringLiteral("ldac/audioDeviceId"), QString()).toString().trimmed();
 }
 
 void NativeLdacController::_saveSettings() const {
     auto s = createLdacSettings(_settingsFile);
     s->setValue(QStringLiteral("ldac/useIntegratedEngine"), _useIntegratedEngine);
     s->setValue(QStringLiteral("ldac/preferredCodec"), _preferredCodec);
+    s->setValue(QStringLiteral("ldac/audioDeviceId"), _selectedAudioDeviceId);
     s->sync();
 }
 

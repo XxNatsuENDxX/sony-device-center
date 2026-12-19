@@ -10,6 +10,7 @@
 #include <functional>
 #include "DeviceArtworkManager.h"
 #include "DeviceCenterController.h"
+#include "DiagnosticLogManager.h"
 #include "I18nManager.h"
 #include "NativeLdacController.h"
 #include "SonyDiscoveryMonitor.h"
@@ -18,6 +19,7 @@
 #include "WearPlaybackController.h"
 #include "DeviceBackend.h"
 #include "sony/core/DeviceService.h"
+#include "sony/transport/Logger.h"
 #include "sony/transport/NativeRfcommBridge.h"
 #include "../support/ReplyTransport.h"
 #include <chrono>
@@ -1636,6 +1638,110 @@ private slots:
             QCOMPARE(controller.caseBatteryLive(), false);
             QCOMPARE(controller.effectiveBatteryCase(), 62);
         }
+    }
+
+    void nativeLdacDefaultsToWindowsDefaultAudioAndPersists() {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const QString ldacIni = tempDir.filePath("ldac_audio_default.ini");
+
+        {
+            NativeLdacController nativeLdac(ldacIni);
+            QCOMPARE(nativeLdac.selectedAudioDeviceId(), QString());
+            nativeLdac.refreshAdaptersAndAudioAsync();
+            QTRY_VERIFY_WITH_TIMEOUT(!nativeLdac.audioOutputDevices().isEmpty(), 3000);
+
+            const QVariantMap firstRow = nativeLdac.audioOutputDevices().first().toMap();
+            QCOMPARE(firstRow.value(QStringLiteral("id")).toString(), QString());
+            QCOMPARE(firstRow.value(QStringLiteral("isDefaultAuto")).toBool(), true);
+            // Must remain on Windows Default (Auto) after probe completes.
+            QCOMPARE(nativeLdac.selectedAudioDeviceId(), QString());
+
+            nativeLdac.setSelectedAudioDeviceId(QStringLiteral("custom-endpoint-id"));
+            QCOMPARE(nativeLdac.selectedAudioDeviceId(), QStringLiteral("custom-endpoint-id"));
+        }
+
+        {
+            NativeLdacController reloaded(ldacIni);
+            QCOMPARE(reloaded.selectedAudioDeviceId(), QStringLiteral("custom-endpoint-id"));
+            reloaded.setSelectedAudioDeviceId(QString());
+            QCOMPARE(reloaded.selectedAudioDeviceId(), QString());
+        }
+
+        {
+            NativeLdacController reloadedAuto(ldacIni);
+            QCOMPARE(reloadedAuto.selectedAudioDeviceId(), QString());
+        }
+    }
+
+    void staleBatteryReadingPersistsUntilDisconnect() {
+        class StaleBatteryMockService : public core::IDeviceService {
+        public:
+            std::atomic<bool> connected{true};
+            void tick() override {}
+            std::vector<core::DiscoveredDevice> discoverDevices() override { return {}; }
+            void connect(const transport::DeviceAddress&, std::string_view) override { connected.store(true); }
+            void disconnect() noexcept override { connected.store(false); }
+            bool isConnected() const noexcept override { return connected.load(); }
+            core::SonyDevice* activeDevice() noexcept override { return nullptr; }
+            protocol::DeviceStateSnapshot snapshot() const override {
+                auto st = std::make_shared<protocol::DeviceState>();
+                st->battery.main = 64;
+                st->features["battery"] = {"stale", 1234, "Timeout"};
+                return st;
+            }
+        };
+
+        auto svc = std::make_shared<StaleBatteryMockService>();
+        DeviceCenterController controller(nullptr, svc);
+        QTRY_VERIFY_WITH_TIMEOUT(!controller.busy(), 2000);
+        QVERIFY(controller.isConnected());
+        QCOMPARE(controller.batteryLevel(), 64);
+
+        controller.disconnectDevice();
+        QTRY_VERIFY_WITH_TIMEOUT(!controller.busy(), 2000);
+        QVERIFY(!controller.isConnected());
+        QCOMPARE(controller.batteryLevel(), -1);
+    }
+
+    void diagnosticLogManagerCapturesAndExportsTxt() {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+
+        const QString btLogPath = tempDir.filePath(QStringLiteral("native-btstack.log"));
+        {
+            QFile btFile(btLogPath);
+            QVERIFY(btFile.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text));
+            btFile.write("[2026-12-19 03:30:00.001] a2dp_stream_started codec=LDAC\n");
+            btFile.close();
+        }
+
+        DiagnosticLogManager logMgr;
+        logMgr.setBtstackLogPath(btLogPath);
+        logMgr.install();
+
+        sony::Logger::info(sony::LogCategory::Device, "Test XM4 connected");
+        const uint8_t txBytes[] = {0x10, 0x00};
+        const uint8_t rxBytes[] = {0x11, 0x00, 76, 0x00};
+        sony::Logger::logTx(txBytes, sony::Logger::describePayload(txBytes));
+        sony::Logger::logRx(rxBytes, sony::Logger::describePayload(rxBytes));
+
+        const QString outPath = tempDir.filePath(QStringLiteral("exported-logs.txt"));
+        QVERIFY(logMgr.exportLogsToFile(outPath));
+        QVERIFY(!logMgr.lastExportError());
+        QCOMPARE(logMgr.lastExportPath(), outPath);
+        logMgr.uninstall();
+
+        QFile exported(outPath);
+        QVERIFY(exported.open(QIODevice::ReadOnly | QIODevice::Text));
+        const QString content = QString::fromUtf8(exported.readAll());
+        QVERIFY(content.contains(QStringLiteral("Sony Device Center - Diagnostic Report")));
+        QVERIFY(content.contains(QStringLiteral("--- Device Snapshot ---")));
+        QVERIFY(content.contains(QStringLiteral("--- Native LDAC Engine Snapshot ---")));
+        QVERIFY(content.contains(QStringLiteral("Test XM4 connected")));
+        QVERIFY(content.contains(QStringLiteral("V1_BATTERY_GET")));
+        QVERIFY(content.contains(QStringLiteral("V1_BATTERY_RET level=76 chg=0")));
+        QVERIFY(content.contains(QStringLiteral("a2dp_stream_started codec=LDAC")));
     }
 };
 QTEST_GUILESS_MAIN(DeviceControllerTests)

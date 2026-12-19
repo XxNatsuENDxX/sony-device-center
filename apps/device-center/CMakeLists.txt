@@ -46,6 +46,8 @@ add_executable(sony-device-center
     include/SystemThemeController.h
     src/DeviceArtworkManager.cpp
     include/DeviceArtworkManager.h
+    src/DiagnosticLogManager.cpp
+    include/DiagnosticLogManager.h
     src/I18nManager.cpp
     include/I18nManager.h
     ${SONY_QML_RCC}
@@ -190,6 +192,7 @@ if(BUILD_TESTING)
             src/SonyDiscoveryMonitor.cpp include/SonyDiscoveryMonitor.h
             src/SystemThemeController.cpp include/SystemThemeController.h
             src/DeviceArtworkManager.cpp include/DeviceArtworkManager.h
+            src/DiagnosticLogManager.cpp include/DiagnosticLogManager.h
             src/DeviceBackend.cpp include/DeviceBackend.h
             src/I18nManager.cpp include/I18nManager.h)
         target_include_directories(sony-ui-tests PRIVATE include)

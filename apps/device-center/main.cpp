@@ -18,6 +18,7 @@
 
 #include "DeviceArtworkManager.h"
 #include "DeviceCenterController.h"
+#include "DiagnosticLogManager.h"
 #include "NativeLdacController.h"
 #include "SonyDiscoveryMonitor.h"
 #include "SystemThemeController.h"
@@ -98,10 +99,14 @@ int main(int argc, char *argv[]) {
     // asset when Qt's qsvg image plugin is deployed alongside the binary.
     app.setWindowIcon(QIcon(":/resources/brand/app-icon.png"));
 
+    sony::devicecenter::DiagnosticLogManager diagnosticLogs;
+    diagnosticLogs.install();
+
     sony::devicecenter::DeviceCenterController controller;
     sony::devicecenter::TrayManager trayManager(&controller);
     sony::devicecenter::WearPlaybackController wearPlayback(&controller);
     sony::devicecenter::NativeLdacController nativeLdac;
+    diagnosticLogs.attachControllers(&controller, &nativeLdac);
     sony::devicecenter::SonyDiscoveryMonitor sonyScanner(&controller, &nativeLdac);
     sony::devicecenter::SystemThemeController systemTheme;
     sony::devicecenter::DeviceArtworkManager artworkManager;
@@ -150,6 +155,7 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("sonyScanner", &sonyScanner);
     engine.rootContext()->setContextProperty("systemTheme", &systemTheme);
     engine.rootContext()->setContextProperty("artworkManager", &artworkManager);
+    engine.rootContext()->setContextProperty("diagnosticLogs", &diagnosticLogs);
 
     const QUrl url(QStringLiteral("qrc:/qml/Main.qml"));
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreated,
